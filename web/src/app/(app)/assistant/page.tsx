@@ -47,7 +47,7 @@ export default function AssistantPage() {
   return (
     <>
       <PageHeader title="Help" description="Ask about fees, limits, disputes, your balance, spending or loans." />
-      <Card className="flex min-h-[60vh] flex-col p-0">
+      <Card flush className="flex min-h-[60vh] flex-col">
         <div className="flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
           {messages.length === 0 && (
             <div className="space-y-3">

@@ -211,3 +211,15 @@ Authorization: Basic admin admin-dev
 Content-Type: application/json
 
 { "ownerId": "alice", "note": "Alice called support with receipt receipt-unknown-1" }
+
+### Agent portal: network overview for the last 30 days
+GET {{base}}/api/agents/me/overview?days=30
+Authorization: Basic wanjiru wanjiru-dev
+
+### Agent portal: per-agent performance (caller first)
+GET {{base}}/api/agents/me/network/performance?days=30
+Authorization: Basic wanjiru wanjiru-dev
+
+### Agent portal: overdue loans across the network
+GET {{base}}/api/agents/me/loans?filter=OVERDUE
+Authorization: Basic wanjiru wanjiru-dev

@@ -4,7 +4,13 @@ import useSWR, { type SWRConfiguration } from "swr";
 import useSWRInfinite from "swr/infinite";
 import { ApiError, fetcher } from "./api";
 import type {
+  Agent,
+  AgentOverview,
+  AgentPerformance,
   AnomalyAlert,
+  BookFilter,
+  BookLoan,
+  Commission,
   CollectionView,
   LoanDetail,
   LoanOffer,
@@ -45,12 +51,18 @@ export type DateRange = { from?: string; to?: string };
  * or repeated when new rows arrive.
  */
 export function usePagedHistory<T>(path: string, range: DateRange = {}, pageSize = 25) {
+  return usePaged<T>(path, { from: range.from, to: range.to }, pageSize);
+}
+
+/** Cursor paging for any `Page<T>` endpoint; `params` (undefined values dropped) go on every page. */
+export function usePaged<T>(path: string, params: Record<string, string | undefined> = {}, pageSize = 25) {
   const result = useSWRInfinite<Page<T>, ApiError>(
     (index, previous: Page<T> | null) => {
       if (previous && !previous.nextCursor) return null;
       const query = new URLSearchParams({ limit: String(pageSize) });
-      if (range.from) query.set("from", range.from);
-      if (range.to) query.set("to", range.to);
+      for (const [key, value] of Object.entries(params)) {
+        if (value) query.set(key, value);
+      }
       if (previous?.nextCursor) query.set("cursor", previous.nextCursor);
       return `${path}?${query}`;
     },
@@ -88,3 +100,13 @@ export const useLoanProducts = () => useApi<LoanProduct[]>("/loans/products", { 
 export const useSpending = (month?: string) =>
   useApi<SpendingSummary>(`/insights/me${month ? `?month=${month}` : ""}`);
 export const useAnomalies = () => useApi<AnomalyAlert[]>("/anomalies/me");
+
+// ---------- Agent portal ----------
+
+/** The caller's agent record; an error (not_an_agent) means a customer-only account. */
+export const useAgent = () => useApi<Agent>("/agents/me", { shouldRetryOnError: false, revalidateOnFocus: false });
+export const useAgentOverview = (days = 30) => useApi<AgentOverview>(`/agents/me/overview?days=${days}`);
+export const useAgentNetwork = (days = 30) => useApi<AgentPerformance[]>(`/agents/me/network/performance?days=${days}`);
+export const useAgentCommissions = () => useApi<Commission[]>("/agents/me/commissions");
+export const useLoanBook = (filter: BookFilter, agentId?: string) =>
+  usePaged<BookLoan>("/agents/me/loans", { filter, agentId });

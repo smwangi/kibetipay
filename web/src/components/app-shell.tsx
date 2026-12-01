@@ -3,17 +3,20 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, type ComponentType, type ReactNode } from "react";
-import { useMe, useNotifications } from "@/lib/hooks";
+import { useAgent, useMe, useNotifications } from "@/lib/hooks";
 import { cn, Loading } from "./ui";
 import {
   ActivityIcon,
+  AgentIcon,
   BellIcon,
+  BookIcon,
   ChartIcon,
   ChatIcon,
   HomeIcon,
   LoanIcon,
   Logo,
   LogoutIcon,
+  PlusIcon,
   SendIcon,
   TopUpIcon,
 } from "./icons";
@@ -31,9 +34,18 @@ const NAV: NavItem[] = [
   { href: "/assistant", label: "Help", icon: ChatIcon, mobile: false },
 ];
 
+/** Shown only to agents (GET /agents/me succeeds). */
+const AGENT_NAV: NavItem[] = [
+  { href: "/agent", label: "Overview", icon: AgentIcon, mobile: false },
+  { href: "/agent/loans", label: "Loan book", icon: BookIcon, mobile: false },
+  { href: "/agent/offer", label: "New offer", icon: PlusIcon, mobile: false },
+];
+
 function isActive(pathname: string | null, href: string) {
   if (!pathname) return false;
-  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
+  // "/" and "/agent" are section roots: only an exact match marks them active.
+  if (href === "/" || href === "/agent") return pathname === href;
+  return pathname === href || pathname.startsWith(href + "/");
 }
 
 function useUnread() {
@@ -56,6 +68,8 @@ function useSignOut() {
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const { data: me } = useMe();
+  const { data: agent } = useAgent();
+  const isAgent = Boolean(agent);
   const unread = useUnread();
   const signOut = useSignOut();
 
@@ -70,6 +84,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Suspense fallback={<SideLinks pathname={null} unread={unread} />}>
             <CurrentPath>{(pathname) => <SideLinks pathname={pathname} unread={unread} />}</CurrentPath>
           </Suspense>
+          {isAgent && (
+            <>
+              <p className="mt-6 px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted">
+                Agent · {agent?.code}
+              </p>
+              <Suspense fallback={<SideLinks pathname={null} unread={0} items={AGENT_NAV} />}>
+                <CurrentPath>{(pathname) => <SideLinks pathname={pathname} unread={0} items={AGENT_NAV} />}</CurrentPath>
+              </Suspense>
+            </>
+          )}
         </nav>
         <div className="border-t border-border pt-4">
           {me && (
@@ -93,6 +117,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Logo />
           </Link>
           <div className="flex items-center gap-1">
+            {isAgent && (
+              <Link href="/agent" aria-label="Agent portal" className="rounded-full p-2 text-muted hover:bg-surface-2">
+                <AgentIcon />
+              </Link>
+            )}
             <Link href="/assistant" aria-label="Help" className="rounded-full p-2 text-muted hover:bg-surface-2">
               <ChatIcon />
             </Link>
@@ -135,8 +164,8 @@ function CurrentPath({ children }: { children: (pathname: string) => ReactNode }
   return children(usePathname());
 }
 
-function SideLinks({ pathname, unread }: { pathname: string | null; unread: number }) {
-  return NAV.map(({ href, label, icon: Icon }) => (
+function SideLinks({ pathname, unread, items = NAV }: { pathname: string | null; unread: number; items?: NavItem[] }) {
+  return items.map(({ href, label, icon: Icon }) => (
     <Link
       key={href}
       href={href}

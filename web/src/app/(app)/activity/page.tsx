@@ -142,7 +142,7 @@ function Transfers({ range }: { range: DateRange }) {
   const { data: me } = useMe();
   const { items, error, isLoading, isLoadingMore, hasMore, loadMore } = useTransferHistory(range);
   return (
-    <Card className="p-0">
+    <Card flush>
       {isLoading ? (
         <div className="px-5"><Loading /></div>
       ) : error ? (
@@ -164,7 +164,7 @@ function Transfers({ range }: { range: DateRange }) {
 function Statement({ range }: { range: DateRange }) {
   const { items, error, isLoading, isLoadingMore, hasMore, loadMore } = useStatementHistory(range);
   return (
-    <Card className="p-0">
+    <Card flush>
       {isLoading ? (
         <div className="px-5"><Loading /></div>
       ) : error ? (
@@ -209,7 +209,7 @@ function Statement({ range }: { range: DateRange }) {
 function TopUps({ range }: { range: DateRange }) {
   const { items, error, isLoading, isLoadingMore, hasMore, loadMore } = useTopUpHistory(range);
   return (
-    <Card className="p-0">
+    <Card flush>
       {isLoading ? (
         <div className="px-5"><Loading /></div>
       ) : error ? (

@@ -45,7 +45,7 @@ export default function LoanPage() {
         </Card>
 
         {loan.schedule.length > 0 && (
-          <Card className="p-0">
+          <Card flush>
             <h2 className="px-5 pt-5 font-semibold">Repayment schedule</h2>
             <div className="overflow-x-auto">
               <table className="mt-2 w-full text-sm">
