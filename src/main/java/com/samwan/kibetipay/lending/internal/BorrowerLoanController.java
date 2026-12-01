@@ -1,8 +1,8 @@
 package com.samwan.kibetipay.lending.internal;
 
 import com.samwan.kibetipay.lending.LendingQueries;
-import com.samwan.kibetipay.lending.LendingQueries.LoanDetail;
-import com.samwan.kibetipay.lending.LendingQueries.LoanSummary;
+import com.samwan.kibetipay.lending.LendingQueries.CustomerLoanDetail;
+import com.samwan.kibetipay.lending.LendingQueries.CustomerLoanSummary;
 import com.samwan.kibetipay.shared.error.DomainException;
 import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.shared.security.CurrentUser;
@@ -21,7 +21,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Borrower-facing endpoints. */
+/**
+ * Borrower-facing endpoints. They return the customer views: no credit score, and a fixed
+ * plain-language decline message instead of the raw decision reasons (credit codes, fraud rules,
+ * analyst notes), which stay on the admin side.
+ */
 @RestController
 class BorrowerLoanController {
 
@@ -46,13 +50,14 @@ class BorrowerLoanController {
     }
 
     @GetMapping("/api/loans")
-    List<LoanSummary> mine() {
-        return queries.loansOf(CurrentUser.id());
+    List<CustomerLoanSummary> mine() {
+        return queries.loansOf(CurrentUser.id()).stream().map(CustomerLoanSummary::of).toList();
     }
 
     @GetMapping("/api/loans/{id}")
-    LoanDetail get(@PathVariable UUID id) {
+    CustomerLoanDetail get(@PathVariable UUID id) {
         return queries.loan(id, CurrentUser.id())
+                .map(d -> CustomerLoanDetail.of(d, wallets.defaultCurrency()))
                 .orElseThrow(() -> new DomainException.NotFound("loan_not_found", "No loan " + id));
     }
 

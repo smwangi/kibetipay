@@ -18,7 +18,7 @@ Commissions are computed on collected interest and fees, split up agent lineage,
 
 ## Queries and daily processing
 
-Borrowers use `GET /api/loans/products`, `/api/loans`, and `/api/loans/{id}`. Agents use `/api/agents/me/portfolio`; administrators use `/api/admin/lending/portfolio` and can fund the pool with `/api/admin/lending/pool/fund`.
+Borrowers use `GET /api/loans/products`, `/api/loans`, and `/api/loans/{id}`. These return `CustomerLoanSummary` / `CustomerLoanDetail`: no credit score, and for a declined loan a fixed plain-language `decisionMessage` (`LendingQueries.declineMessage`) instead of the raw `decision_reasons`. Reasons about the borrower's own history and borrowing limit are explained; fraud signals and analyst notes never are. The assistant's loan tool uses the same view. Agents use `/api/agents/me/portfolio`; administrators use `/api/admin/lending/portfolio` and can fund the pool with `/api/admin/lending/pool/fund`.
 
 `LoanDailyJobs` runs at 00:30 Africa/Nairobi and can be invoked at `POST /api/admin/lending/jobs/eod?date=YYYY-MM-DD`. It marks overdue instalments, accrues capped daily penalties and defaults qualifying loans. A `lending_job_run` row prevents another run for the same date; the claim is written before the processing transactions, so an interrupted run can require operator investigation rather than assuming it can be replayed automatically. PAR30 reports outstanding principal associated with instalments overdue more than 30 days.
 

@@ -33,8 +33,9 @@ public class AccountTools {
     }
 
     @Tool(description = "List the current user's loans with status, outstanding balance, next due date and days past due")
-    public List<LendingQueries.LoanSummary> myLoans() {
-        return loans.loansOf(ownerId);
+    public List<LendingQueries.CustomerLoanSummary> myLoans() {
+        // Customer view: the model may repeat whatever it sees, so no credit score.
+        return loans.loansOf(ownerId).stream().map(LendingQueries.CustomerLoanSummary::of).toList();
     }
 
     @Tool(description = "Get the current user's wallet balance")
