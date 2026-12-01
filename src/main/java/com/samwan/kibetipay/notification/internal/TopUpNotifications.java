@@ -23,7 +23,7 @@ class TopUpNotifications {
 
     @ApplicationModuleListener
     void settled(TopUpSettled e) {
-        String amount = Money.of(e.amountMinor(), e.currency()).toString();
+        String amount = Amounts.display(Money.of(e.amountMinor(), e.currency()));
         String kind = e.success() ? "TOPUP_COMPLETED" : "TOPUP_FAILED";
         String message = e.success()
                 ? "Your M-Pesa top-up of " + amount + " has been added to your wallet."

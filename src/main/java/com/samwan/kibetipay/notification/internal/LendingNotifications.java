@@ -1,54 +1,89 @@
 package com.samwan.kibetipay.notification.internal;
 
-import com.samwan.kibetipay.shared.id.Ids;
-import com.samwan.kibetipay.lending.LendingEvents.LoanDeclined;
 import com.samwan.kibetipay.lending.LendingEvents;
+import com.samwan.kibetipay.lending.LendingEvents.LoanDeclined;
 import com.samwan.kibetipay.lending.LendingEvents.LoanDisbursed;
-import com.samwan.kibetipay.lending.LendingEvents.LoanRepaid;
 import com.samwan.kibetipay.lending.LendingEvents.LoanOffered;
+import com.samwan.kibetipay.lending.LendingEvents.LoanRepaid;
 import com.samwan.kibetipay.lending.LendingEvents.RepaymentReceived;
+import com.samwan.kibetipay.lending.LendingQueries;
+import com.samwan.kibetipay.lending.LendingQueries.LoanSummary;
+import com.samwan.kibetipay.shared.id.Ids;
+import com.samwan.kibetipay.shared.money.Money;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
 
+/**
+ * Inbox messages for the borrower's loan lifecycle. The events carry ids; the product name and
+ * amounts come from the lending module's read API, so messages say "your Soko 4-week loan of
+ * KES 3,000.00" rather than an internal loan id.
+ */
 @Component
 class LendingNotifications {
     private final JdbcClient jdbc;
+    private final LendingQueries loans;
+    private final String currency;
 
-    LendingNotifications(JdbcClient jdbc) { this.jdbc = jdbc; }
+    LendingNotifications(JdbcClient jdbc, LendingQueries loans,
+                         @Value("${app.ledger.default-currency}") String currency) {
+        this.jdbc = jdbc;
+        this.loans = loans;
+        this.currency = currency;
+    }
 
     @ApplicationModuleListener
     void offered(LoanOffered e) {
+        var loan = lookup(e.loanId(), e.borrowerId());
         insert(e.borrowerId(), "offered:" + e.loanId(), "LOAN_OFFERED",
-                "You have a loan offer " + e.loanId() + ". Review its terms before accepting or declining.", e.at());
+                LoanMessages.offered(product(loan), principal(loan)), e.at());
     }
 
     @ApplicationModuleListener
     void disbursed(LoanDisbursed e) {
+        var loan = lookup(e.loanId(), e.borrowerId());
         insert(e.borrowerId(), "disbursed:" + e.loanId(), "LOAN_DISBURSED",
-                "Your loan " + e.loanId() + " has been disbursed to your wallet.", e.at());
+                LoanMessages.disbursed(product(loan), Amounts.display(Money.of(e.principalMinor(), e.currency()))),
+                e.at());
     }
 
     @ApplicationModuleListener
     void declined(LoanDeclined e) {
+        String product = product(lookup(e.loanId(), e.borrowerId()));
         insert(e.borrowerId(), "declined:" + e.loanId(), "LOAN_DECLINED",
                 LendingEvents.BORROWER_DECLINED.equals(e.reasons())
-                        ? "You declined loan offer " + e.loanId() + "."
-                        : "Your loan application " + e.loanId() + " was declined.", e.at());
+                        ? LoanMessages.declinedByBorrower(product)
+                        : LoanMessages.declined(product), e.at());
     }
 
     @ApplicationModuleListener
     void repayment(RepaymentReceived e) {
         insert(e.borrowerId(), "repayment:" + e.repaymentId(), "REPAYMENT_RECEIVED",
-                "Your repayment for loan " + e.loanId() + " was received.", e.at());
+                LoanMessages.repaymentReceived(product(lookup(e.loanId(), e.borrowerId())),
+                        Amounts.display(Money.of(e.amountMinor(), currency))), e.at());
     }
 
     @ApplicationModuleListener
     void repaid(LoanRepaid e) {
         insert(e.borrowerId(), "repaid:" + e.loanId(), "LOAN_REPAID",
-                "Your loan " + e.loanId() + " has been fully repaid.", e.at());
+                LoanMessages.repaid(product(lookup(e.loanId(), e.borrowerId()))), e.at());
+    }
+
+    private Optional<LoanSummary> lookup(UUID loanId, String borrowerId) {
+        return loans.loan(loanId, borrowerId).map(LendingQueries.LoanDetail::summary);
+    }
+
+    private static String product(Optional<LoanSummary> loan) {
+        return loan.map(LoanSummary::product).orElse(null);
+    }
+
+    private String principal(Optional<LoanSummary> loan) {
+        return loan.map(l -> Amounts.display(l.principal(), currency)).orElse(null);
     }
 
     private void insert(String recipient, String key, String kind, String message, Instant at) {
