@@ -23,7 +23,7 @@ export function StatTile({
   return (
     <div className="rounded-2xl border border-border bg-surface p-4">
       <p className="text-xs font-medium text-muted">{label}</p>
-      <p className="tabular mt-1 truncate text-xl font-semibold tracking-tight">{value}</p>
+      <p className="tabular mt-1 break-words text-lg font-semibold tracking-tight sm:text-xl">{value}</p>
       {detail && (
         <p className={cn("mt-0.5 text-xs", tone === "positive" ? "text-success" : tone === "negative" ? "text-danger" : "text-muted")}>
           {detail}
