@@ -13,13 +13,6 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
 
-  ollama:
-    image: ollama/ollama:latest
-    ports:
-      - "127.0.0.1:11434:11434"
-    volumes:
-      - ollama:/root/.ollama
-
   # Search read model (search module). Security plugin off: local dev only.
   opensearch:
     image: opensearchproject/opensearch:3.10.1
@@ -70,5 +63,4 @@ services:
 volumes:
   lgtm:
   pgdata:
-  ollama:
   osdata:

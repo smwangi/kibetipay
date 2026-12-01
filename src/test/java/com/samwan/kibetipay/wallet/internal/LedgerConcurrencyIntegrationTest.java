@@ -37,7 +37,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         "app.ai.enabled=false",
         "app.insights.enabled=false",
         "app.assistant.ingest-on-startup=false",
-        "spring.ai.ollama.init.pull-model-strategy=never",
         "spring.docker.compose.enabled=false"
 })
 @ActiveProfiles("test")

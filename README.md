@@ -7,7 +7,7 @@ Remaining multi-currency and FX work is tracked in the [implementation backlog](
 
 ## Prerequisites
 - Java 25 (LTS), Maven 3.9+, and Docker for the local services and Testcontainers integration tests.
-- The current Maven configuration includes the Google GenAI starter and requires the relevant model credentials/configuration, including `GEMINI_API_KEY`. The compose file also starts Ollama, but the current Maven dependencies do not include the Ollama model starter. No embedding model is included either, so the pgvector store is off by default (`AI_VECTOR_STORE=none`) and the assistant runs without policy retrieval; see [assistant](src/main/java/com/samwan/kibetipay/assistant/README.md). Compose publishes Postgres on host port 5433 so that it does not clash with a locally installed Postgres on 5432.
+- AI features (assistant, risk explanations, insights) run on Google Gemini and need `GEMINI_API_KEY`; without it they get no model answers. There are no local models: a laptop without a usable GPU can't run them at a useful speed. No embedding model is configured either, so the pgvector store is off by default (`AI_VECTOR_STORE=none`) and the assistant runs without policy retrieval; see [assistant](src/main/java/com/samwan/kibetipay/assistant/README.md). Compose publishes Postgres on host port 5433 so that it does not clash with a locally installed Postgres on 5432.
 
 ## Run
 ```bash
@@ -24,9 +24,8 @@ also review seeded loan products, limits, time zones, and payment-provider avail
 codes. It defaults to the operating currency. The registry records known precision for future
 multi-currency work; adding a code does not yet enable transactions in that currency.
 
-The configuration includes Ollama model settings; installing and configuring an appropriate model
-starter is necessary before treating those settings as an active Ollama integration. Ensure the
-selected embedding model is compatible with the configured pgvector dimensions.
+To enable policy retrieval (RAG) later, configure an embedding model whose output size matches
+`spring.ai.vectorstore.pgvector.dimensions`, then set `AI_VECTOR_STORE=pgvector`.
 
 ### Web app
 A customer web app (Next.js, React, TypeScript) lives in [web/](web/README.md). With the backend
