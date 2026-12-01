@@ -45,7 +45,7 @@ export default function DashboardPage() {
     <>
       <h1 className="mb-6 text-2xl font-semibold tracking-tight">{me ? `Habari, ${me.username}` : "Welcome"}</h1>
       <div className="space-y-6">
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="grid gap-6 lg:grid-cols-3 lg:items-start [&>*]:min-w-0">
           <div className="lg:col-span-2">
             <BalanceCard />
           </div>
@@ -54,11 +54,11 @@ export default function DashboardPage() {
         {!noWallet && (
           <>
             <MoneyOverview />
-            <div className="grid gap-6 lg:grid-cols-2">
+            <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
               <SpendingThisMonth />
               <LoanCard />
             </div>
-            <div className="grid gap-6 lg:grid-cols-2">
+            <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
               <RecentTransfers me={me?.username} />
               <RecentTopUps />
             </div>
@@ -104,7 +104,7 @@ function BalanceCard() {
   if (error || !wallet) return <ErrorNote error={error} />;
 
   return (
-    <section className="h-full overflow-hidden rounded-2xl bg-hero p-6 text-on-hero">
+    <section className="overflow-hidden rounded-2xl bg-hero p-6 text-on-hero">
       <div className="flex items-start justify-between">
         <p className="text-sm opacity-80">Available balance</p>
         {wallet.status !== "ACTIVE" && <StatusBadge status="FROZEN" label="Frozen" />}
@@ -182,10 +182,10 @@ function NeedsAttention() {
 
   return (
     <Card className="flex flex-col">
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex items-center justify-between gap-3">
         <h2 className="font-semibold">Needs your attention</h2>
         {unread.length > 0 && (
-          <Link href="/notifications" className="text-sm font-medium text-brand">{unread.length} unread</Link>
+          <Link href="/notifications" className="shrink-0 whitespace-nowrap text-sm font-medium text-brand">{unread.length} unread</Link>
         )}
       </div>
       {items.length === 0 ? (
@@ -250,7 +250,7 @@ function MoneyOverview() {
       ) : (
         <div className={cn("space-y-4 transition-opacity", isLoading && "opacity-60")}>
           <Kpis summary={data} days={days} />
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid gap-6 lg:grid-cols-3 [&>*]:min-w-0">
             <Card className="lg:col-span-2">
               <div className="mb-3 flex items-baseline justify-between gap-3">
                 <div>
@@ -279,7 +279,7 @@ function Kpis({ summary, days }: { summary: WalletSummary; days: number }) {
   const netMoney: Money = { minor: Math.abs(net), currency: summary.closingBalance.currency };
   const movements = summary.byKind.reduce((n, k) => n + k.count, 0);
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 [&>*]:min-w-0">
       <StatTile label={`Money in · ${days} days`} value={formatMoney(summary.totalIn)} />
       <StatTile label={`Money out · ${days} days`} value={formatMoney(summary.totalOut)} />
       <StatTile
