@@ -18,7 +18,7 @@ Commissions are computed on collected interest and fees, split up agent lineage,
 
 ## Queries and daily processing
 
-Borrowers use `GET /api/loans/products`, `/api/loans`, and `/api/loans/{id}`. Agents use `/api/agents/me/portfolio`, and the agent portal (web `/agent`) uses three read endpoints in `AgentPortalController`, all scoped to the caller's subtree (itself and every sub-agent below it):
+Borrowers use `GET /api/loans/products`, `/api/loans`, and `/api/loans/{id}`. These return `CustomerLoanSummary` / `CustomerLoanDetail`: no credit score, and for a declined loan a fixed plain-language `decisionMessage` (`LendingQueries.declineMessage`) instead of the raw `decision_reasons`. Reasons about the borrower's own history and borrowing limit are explained; fraud signals and analyst notes never are. The assistant's loan tool uses the same view. Agents use `/api/agents/me/portfolio`, and the agent portal (web `/agent`) uses three read endpoints in `AgentPortalController`, all scoped to the caller's subtree (itself and every sub-agent below it):
 
 | Endpoint | Returns |
 | --- | --- |

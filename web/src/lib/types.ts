@@ -115,7 +115,6 @@ export type LoanSummary = {
   totalDue: string;
   outstanding: string;
   status: LoanStatus;
-  creditScore: number | null;
   daysPastDue: number;
   nextDueDate: string | null;
   appliedAt: string;
@@ -125,9 +124,9 @@ export type Installment = { seq: number; dueDate: string; due: string; paid: str
 
 export type LoanDetail = {
   summary: LoanSummary;
-  borrowerId: string;
   agentUserId: string;
-  decisionReasons: string | null;
+  /** Plain-language reason, only for a declined loan. Raw credit/fraud reasons are never sent. */
+  decisionMessage: string | null;
   schedule: Installment[];
 };
 

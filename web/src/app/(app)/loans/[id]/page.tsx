@@ -26,7 +26,7 @@ export default function LoanPage() {
       <div className="space-y-6">
         {s.status === "OFFERED" && <OfferReview loanId={s.id} />}
         {s.status === "ACTIVE" && <Repay loan={loan} currency={currency} />}
-        {s.status === "DECLINED" && loan.decisionReasons && <Notice tone="danger">Not approved: {loan.decisionReasons}</Notice>}
+        {s.status === "DECLINED" && loan.decisionMessage && <Notice tone="danger">{loan.decisionMessage}</Notice>}
         {(s.status === "APPLIED" || s.status === "IN_REVIEW") && (
           <Notice tone="info">You accepted this offer. We are checking the application; the money goes to your wallet once approved.</Notice>
         )}
