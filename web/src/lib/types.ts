@@ -186,3 +186,99 @@ export type AnomalyAlert = {
   acknowledged: boolean;
   createdAt: string;
 };
+
+// ---------- Agent portal ----------
+
+export type Agent = {
+  id: string;
+  userId: string;
+  parentId: string | null;
+  code: string;
+  displayName: string;
+  region: string;
+  depth: number;
+  status: "ACTIVE" | "SUSPENDED";
+  lendingLimit: Money;
+  createdAt: string;
+};
+
+/** An agent as it appears in the caller's network; `you` marks the caller. */
+export type AgentRef = {
+  id: string;
+  code: string;
+  displayName: string;
+  region: string;
+  depth: number;
+  status: string;
+  parentId: string | null;
+  you: boolean;
+};
+
+/** One agent's own book (sub-agents not included) and its activity over the period. */
+export type AgentPerformance = {
+  agent: AgentRef;
+  lendingLimit: Money;
+  activeLoans: number;
+  overdueLoans: number;
+  defaultedLoans: number;
+  pendingLoans: number;
+  outstandingPrincipal: Money;
+  par30Principal: Money;
+  /** Share of outstanding principal more than 30 days overdue, 0-1. */
+  par30Ratio: number;
+  disbursedInPeriod: number;
+  disbursedAmountInPeriod: Money;
+  collectedInPeriod: Money;
+  /** Commission the caller earned from this agent's loans in the period. */
+  yourCommissionInPeriod: Money;
+};
+
+export type AgentOverview = {
+  you: AgentRef;
+  subAgents: number;
+  days: number;
+  activeLoans: number;
+  overdueLoans: number;
+  defaultedLoans: number;
+  pendingLoans: number;
+  outstandingPrincipal: Money;
+  par30Principal: Money;
+  par30Ratio: number;
+  disbursedInPeriod: number;
+  disbursedAmountInPeriod: Money;
+  collectedInPeriod: Money;
+  commissionInPeriod: Money;
+  commissionLifetime: Money;
+  daily: { date: string; collected: Money; commission: Money }[];
+};
+
+export type BookFilter = "ALL" | "OVERDUE" | "ACTIVE" | "OFFERED" | "PENDING" | "DEFAULTED" | "REPAID" | "DECLINED";
+
+export type BookLoan = {
+  id: string;
+  borrowerId: string;
+  agent: AgentRef;
+  product: string;
+  principal: Money;
+  outstanding: Money;
+  status: LoanStatus;
+  overdue: boolean;
+  daysPastDue: number;
+  nextDueDate: string | null;
+  appliedAt: string;
+  disbursedAt: string | null;
+};
+
+export type Commission = {
+  id: string;
+  loanId: string;
+  repaymentId: string;
+  /** 0 = the agent's own loan, 1 = a direct sub-agent's loan, ... */
+  level: number;
+  /** Major units as a decimal string. */
+  amount: string;
+  currency: string;
+  earnedAt: string;
+};
+
+export type OfferCreated = { loanId: string; replayed: boolean };

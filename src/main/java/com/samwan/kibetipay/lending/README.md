@@ -18,7 +18,17 @@ Commissions are computed on collected interest and fees, split up agent lineage,
 
 ## Queries and daily processing
 
-Borrowers use `GET /api/loans/products`, `/api/loans`, and `/api/loans/{id}`. These return `CustomerLoanSummary` / `CustomerLoanDetail`: no credit score, and for a declined loan a fixed plain-language `decisionMessage` (`LendingQueries.declineMessage`) instead of the raw `decision_reasons`. Reasons about the borrower's own history and borrowing limit are explained; fraud signals and analyst notes never are. The assistant's loan tool uses the same view. Agents use `/api/agents/me/portfolio`; administrators use `/api/admin/lending/portfolio` and can fund the pool with `/api/admin/lending/pool/fund`.
+Borrowers use `GET /api/loans/products`, `/api/loans`, and `/api/loans/{id}`. These return `CustomerLoanSummary` / `CustomerLoanDetail`: no credit score, and for a declined loan a fixed plain-language `decisionMessage` (`LendingQueries.declineMessage`) instead of the raw `decision_reasons`. Reasons about the borrower's own history and borrowing limit are explained; fraud signals and analyst notes never are. The assistant's loan tool uses the same view. Agents use `/api/agents/me/portfolio`, and the agent portal (web `/agent`) uses three read endpoints in `AgentPortalController`, all scoped to the caller's subtree (itself and every sub-agent below it):
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/agents/me/overview?days=30` | Network totals (active, overdue, defaulted and pending loans, outstanding principal, PAR30), disbursed and collected in the period, the caller's commission for the period and all time, and a daily series of collections and commission. |
+| `GET /api/agents/me/network/performance?days=30` | One row per agent in the network, caller first: that agent's own book, period activity, and the commission the caller earned from that agent's repayments. |
+| `GET /api/agents/me/loans?filter=OVERDUE&agentId=…&cursor=…` | The network's loan book, newest application first, keyset paged. Filters: ALL, OFFERED, PENDING, ACTIVE, OVERDUE, DEFAULTED, REPAID, DECLINED. An `agentId` outside the network is not found. |
+
+Agents see loan status and amounts, never credit scores or decision reasons. Agent names come through `AgentApi`, so lending still doesn't read the agent module's tables. A caller who isn't an agent gets `not_an_agent`.
+
+`/api/agents/me/portfolio` remains as the single network roll-up. Administrators use `/api/admin/lending/portfolio` and can fund the pool with `/api/admin/lending/pool/fund`.
 
 `LoanDailyJobs` runs at 00:30 Africa/Nairobi and can be invoked at `POST /api/admin/lending/jobs/eod?date=YYYY-MM-DD`. It marks overdue instalments, accrues capped daily penalties and defaults qualifying loans. A `lending_job_run` row prevents another run for the same date; the claim is written before the processing transactions, so an interrupted run can require operator investigation rather than assuming it can be replayed automatically. PAR30 reports outstanding principal associated with instalments overdue more than 30 days.
 

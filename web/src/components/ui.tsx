@@ -5,8 +5,12 @@ export function cn(...classes: (string | false | null | undefined)[]) {
   return classes.filter(Boolean).join(" ");
 }
 
-export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cn("rounded-2xl border border-border bg-surface p-5", className)}>{children}</section>;
+/**
+ * `flush` drops the default padding for content that runs edge to edge (tables, row lists). A
+ * `p-0` in `className` can't do that: `cn` only joins classes, so both paddings would apply.
+ */
+export function Card({ children, className, flush = false }: { children: ReactNode; className?: string; flush?: boolean }) {
+  return <section className={cn("rounded-2xl border border-border bg-surface", !flush && "p-5", className)}>{children}</section>;
 }
 
 export function PageHeader({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
