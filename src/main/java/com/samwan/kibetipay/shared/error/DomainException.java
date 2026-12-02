@@ -37,4 +37,12 @@ public abstract class DomainException extends RuntimeException {
             super(code, message);
         }
     }
+
+    /** 503: a dependency the request needs (such as the AI model) failed; retrying later may work. */
+    public static class Unavailable extends DomainException {
+        public Unavailable(String code, String message, Throwable cause) {
+            super(code, message);
+            initCause(cause);
+        }
+    }
 }

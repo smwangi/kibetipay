@@ -40,6 +40,9 @@ spring:
     google:
       genai:
         api-key: ${GEMINI_API_KEY}
+        chat:
+          # Set explicitly: Spring AI's default (gemini-2.5-flash) is closed to new Gemini users.
+          model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
     vectorstore:
       # Opt-in: the pgvector store needs an EmbeddingModel, and no embedding model is configured
       # yet. With "none" the assistant answers without policy retrieval (RAG). Configure an

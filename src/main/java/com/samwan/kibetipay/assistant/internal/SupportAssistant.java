@@ -2,6 +2,7 @@ package com.samwan.kibetipay.assistant.internal;
 
 import com.samwan.kibetipay.insights.InsightsApi;
 import com.samwan.kibetipay.lending.LendingQueries;
+import com.samwan.kibetipay.shared.error.DomainException;
 import com.samwan.kibetipay.transfer.TransferQueries;
 import com.samwan.kibetipay.wallet.WalletApi;
 import org.springframework.ai.chat.client.ChatClient;
@@ -66,11 +67,19 @@ class SupportAssistant {
     }
 
     String ask(String ownerId, String question) {
-        return chat.prompt()
-                .user(question)
-                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, ownerId))
-                .tools(new AccountTools(ownerId, wallets, transfers, insights, loans))
-                .call()
-                .content();
+        try {
+            return chat.prompt()
+                    .user(question)
+                    .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, ownerId))
+                    .tools(new AccountTools(ownerId, wallets, transfers, insights, loans))
+                    .call()
+                    .content();
+        } catch (DomainException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            // Providers throw their own types (quota, retired model, network); to the caller they mean the same.
+            throw new DomainException.Unavailable("assistant_unavailable",
+                    "The assistant isn't available right now. Please try again later.", e);
+        }
     }
 }

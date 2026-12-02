@@ -7,7 +7,7 @@ Remaining multi-currency and FX work is tracked in the [implementation backlog](
 
 ## Prerequisites
 - Java 25 (LTS), Maven 3.9+, and Docker for the local services and Testcontainers integration tests.
-- AI features (assistant, risk explanations, insights) run on Google Gemini and need `GEMINI_API_KEY`; without it they get no model answers. There are no local models: a laptop without a usable GPU can't run them at a useful speed. No embedding model is configured either, so the pgvector store is off by default (`AI_VECTOR_STORE=none`) and the assistant runs without policy retrieval; see [assistant](src/main/java/com/samwan/kibetipay/assistant/README.md). Compose publishes Postgres on host port 5433 so that it does not clash with a locally installed Postgres on 5432.
+- AI features (assistant, risk explanations, insights) run on Google Gemini and need `GEMINI_API_KEY`; without it they get no model answers. The model is `gemini-3.5-flash-lite` unless `GEMINI_MODEL` overrides it. If Gemini fails, the assistant and the spending narrative return 503 with a problem `code`. There are no local models: a laptop without a usable GPU can't run them at a useful speed. No embedding model is configured either, so the pgvector store is off by default (`AI_VECTOR_STORE=none`) and the assistant runs without policy retrieval; see [assistant](src/main/java/com/samwan/kibetipay/assistant/README.md). Compose publishes Postgres on host port 5433 so that it does not clash with a locally installed Postgres on 5432.
 
 ## Run
 ```bash
