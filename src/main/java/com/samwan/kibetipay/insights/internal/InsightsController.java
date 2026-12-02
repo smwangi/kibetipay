@@ -1,6 +1,7 @@
 package com.samwan.kibetipay.insights.internal;
 
 import com.samwan.kibetipay.shared.security.CurrentUser;
+import com.samwan.kibetipay.shared.error.DomainException;
 import com.samwan.kibetipay.insights.InsightsApi;
 import com.samwan.kibetipay.insights.InsightsApi.SpendingSummary;
 import java.time.YearMonth;
@@ -39,8 +40,16 @@ class InsightsController {
         if (summary.byCategory().isEmpty()) {
             return new Narrative(summary, "No spending recorded for " + summary.month() + " yet.");
         }
-        String text = chat.prompt().user(summary.toString()).call().content();
-        return new Narrative(summary, text);
+        return new Narrative(summary, narrate(summary));
+    }
+
+    private String narrate(SpendingSummary summary) {
+        try {
+            return chat.prompt().user(summary.toString()).call().content();
+        } catch (RuntimeException e) {
+            throw new DomainException.Unavailable("narrative_unavailable",
+                    "The spending summary text isn't available right now. Please try again later.", e);
+        }
     }
 
     private static YearMonth resolve(YearMonth month) {

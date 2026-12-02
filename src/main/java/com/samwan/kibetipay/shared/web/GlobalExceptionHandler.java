@@ -35,6 +35,13 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, ex);
     }
 
+    /** The cause is logged here and never sent to the client: it can name providers and models. */
+    @ExceptionHandler(DomainException.Unavailable.class)
+    ProblemDetail unavailable(DomainException ex) {
+        log.error("Dependency unavailable: {}", ex.code(), ex);
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, ex);
+    }
+
     @ExceptionHandler(OptimisticLockingFailureException.class)
     ProblemDetail optimisticLock(OptimisticLockingFailureException ex) {
         log.info("Optimistic lock conflict: {}", ex.getMessage());
