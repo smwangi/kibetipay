@@ -32,7 +32,6 @@ import org.springframework.transaction.support.TransactionTemplate;
         "app.ai.enabled=false",
         "app.insights.enabled=false",
         "app.assistant.ingest-on-startup=false",
-        "spring.ai.ollama.init.pull-model-strategy=never",
         "spring.docker.compose.enabled=false"
 })
 @ActiveProfiles("test")

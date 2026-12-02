@@ -35,7 +35,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "app.ai.enabled=false",
         "app.insights.enabled=false",
         "app.assistant.ingest-on-startup=false",
-        "spring.ai.ollama.init.pull-model-strategy=never",
         "spring.docker.compose.enabled=false",
         "app.search.enabled=true",
         "app.security.users[0].username=admin",

@@ -7,10 +7,6 @@ spring:
   docker:
     compose:
       enabled: false
-  ai:
-    ollama:
-      init:
-        pull-model-strategy: never
 
 management:
   # Actuator (health probes, Prometheus metrics) listens on its own port, separate from the API on

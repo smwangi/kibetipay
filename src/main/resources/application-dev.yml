@@ -1,4 +1,4 @@
-# Local development: docker compose starts Postgres(pgvector) + Ollama automatically.
+# Local development: docker compose starts Postgres (pgvector), OpenSearch and the Grafana/OTel stack automatically.
 spring:
   docker:
     compose:

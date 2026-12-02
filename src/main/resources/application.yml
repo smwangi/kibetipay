@@ -35,28 +35,19 @@ spring:
       republish-outstanding-events-on-restart: true
       completion-mode: update
   ai:
+    # AI features (assistant, risk explanations, insights) run on Google Gemini, a hosted model.
+    # Local models were dropped: the development machine can't run them at a usable speed.
     google:
       genai:
         api-key: ${GEMINI_API_KEY}
-    ollama:
-      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
-      chat:
-        options:
-          model: ${AI_CHAT_MODEL:llama3.2}
-          temperature: 0.1
-      embedding:
-        options:
-          model: ${AI_EMBEDDING_MODEL:nomic-embed-text}
-      init:
-        pull-model-strategy: when_missing
     vectorstore:
-      # Opt-in: the pgvector store needs an EmbeddingModel, and no embedding provider is on the
-      # classpath yet. With "none" the assistant answers without policy retrieval (RAG).
-      # Add an embedding starter, then set AI_VECTOR_STORE=pgvector.
+      # Opt-in: the pgvector store needs an EmbeddingModel, and no embedding model is configured
+      # yet. With "none" the assistant answers without policy retrieval (RAG). Configure an
+      # embedding model (e.g. a Gemini one), then set AI_VECTOR_STORE=pgvector.
       type: ${AI_VECTOR_STORE:none}
       pgvector:
         initialize-schema: true
-        dimensions: 768        # nomic-embed-text
+        dimensions: 768        # must match the embedding model's output size
         index-type: hnsw
         distance-type: cosine_distance
 
