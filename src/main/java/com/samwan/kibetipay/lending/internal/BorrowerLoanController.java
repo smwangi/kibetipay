@@ -34,14 +34,17 @@ class BorrowerLoanController {
     private final ProductCatalog products;
     private final WalletApi wallets;
     private final LoanOfferService offers;
+    private final EligibilityChecks eligibility;
 
     BorrowerLoanController(LendingQueries queries, RepaymentService repayments, ProductCatalog products,
-                           WalletApi wallets, LoanOfferService offers) {
+                           WalletApi wallets, LoanOfferService offers,
+                           EligibilityChecks eligibility) {
         this.queries = queries;
         this.repayments = repayments;
         this.products = products;
         this.wallets = wallets;
         this.offers = offers;
+        this.eligibility = eligibility;
     }
 
     @GetMapping("/api/loans/products")
@@ -74,6 +77,23 @@ class BorrowerLoanController {
     @PostMapping("/api/loans/{id}/offer/decline")
     LoanOfferService.Response decline(@PathVariable UUID id) {
         return offers.respond(id, CurrentUser.id(), false);
+    }
+
+    /** Agents asking to see this customer's borrowing limit, and agents who currently can. */
+    @GetMapping("/api/loans/eligibility-checks")
+    List<EligibilityChecks.CustomerRequest> eligibilityChecks() {
+        return eligibility.forCustomer(CurrentUser.id());
+    }
+
+    @PostMapping("/api/loans/eligibility-checks/{id}/allow")
+    EligibilityChecks.CustomerRequest allowEligibilityCheck(@PathVariable UUID id) {
+        return eligibility.allow(CurrentUser.id(), id);
+    }
+
+    /** Denies an open request, or withdraws permission already given. */
+    @PostMapping("/api/loans/eligibility-checks/{id}/deny")
+    EligibilityChecks.CustomerRequest denyEligibilityCheck(@PathVariable UUID id) {
+        return eligibility.deny(CurrentUser.id(), id);
     }
 
     /** Repay from the wallet (top it up via M-Pesa deposit first). */

@@ -10,6 +10,11 @@ final class LoanMessages {
     private LoanMessages() {
     }
 
+    static String eligibilityRequested(String agentName) {
+        String who = agentName == null || agentName.isBlank() ? "Your agent" : agentName;
+        return who + " wants to see how much you can borrow. Go to Loans to allow or deny the request.";
+    }
+
     static String offered(String product, String principal) {
         String what = principal == null ? "a " + name(product) : "a " + name(product) + " of " + principal;
         return "You have an offer for " + what + ". Review the terms before you accept or decline.";

@@ -46,6 +46,7 @@ class AgentPortalIntegrationTest {
     @Autowired WalletApi wallets;
     @Autowired PoolFundingService pool;
     @Autowired LoanOrigination origination;
+    @Autowired EligibilityChecks eligibility;
     @Autowired LoanOfferService offers;
     @Autowired LoanRepository loans;
     @Autowired RepaymentService repayments;
@@ -120,6 +121,7 @@ class AgentPortalIntegrationTest {
     private UUID activeLoan(String agentUser, String borrower, String key) throws InterruptedException {
         wallets.open(borrower, "KES");
         wallets.deposit(borrower, kes(20_000_00), "deposit:" + borrower);
+        Consent.grant(eligibility, agentUser, borrower);
         UUID id = origination.originate(new LoanOrigination.Originate(agentUser, borrower, "SOKO-28", kes(3_000_00),
                 "loan-" + key)).loanId();
         offers.respond(id, borrower, true);

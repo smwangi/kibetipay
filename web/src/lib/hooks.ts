@@ -23,6 +23,8 @@ import type {
   Transfer,
   Wallet,
   WalletSummary,
+  AgentEligibilityCheck,
+  CustomerEligibilityRequest,
 } from "./types";
 
 function useApi<T>(path: string | null, config?: SWRConfiguration<T, ApiError>) {
@@ -108,5 +110,14 @@ export const useAgent = () => useApi<Agent>("/agents/me", { shouldRetryOnError: 
 export const useAgentOverview = (days = 30) => useApi<AgentOverview>(`/agents/me/overview?days=${days}`);
 export const useAgentNetwork = (days = 30) => useApi<AgentPerformance[]>(`/agents/me/network/performance?days=${days}`);
 export const useAgentCommissions = () => useApi<Commission[]>("/agents/me/commissions");
+/** One eligibility check; polls while the customer hasn't answered yet. */
+export const useEligibilityCheck = (id: string | null) =>
+  useApi<AgentEligibilityCheck>(id ? `/agents/me/eligibility-checks/${id}` : null, {
+    refreshInterval: (latest) => (latest?.status === "PENDING" ? 3_000 : 0),
+  });
 export const useLoanBook = (filter: BookFilter, agentId?: string) =>
   usePaged<BookLoan>("/agents/me/loans", { filter, agentId });
+
+/** Agents waiting for the customer's answer, and agents who can currently see their limit. */
+export const useEligibilityRequests = () =>
+  useApi<CustomerEligibilityRequest[]>("/loans/eligibility-checks", { refreshInterval: 15_000 });

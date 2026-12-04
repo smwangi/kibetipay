@@ -1,6 +1,7 @@
 package com.samwan.kibetipay.notification.internal;
 
 import com.samwan.kibetipay.lending.LendingEvents;
+import com.samwan.kibetipay.lending.LendingEvents.EligibilityCheckRequested;
 import com.samwan.kibetipay.lending.LendingEvents.LoanDeclined;
 import com.samwan.kibetipay.lending.LendingEvents.LoanDisbursed;
 import com.samwan.kibetipay.lending.LendingEvents.LoanOffered;
@@ -35,6 +36,12 @@ class LendingNotifications {
         this.jdbc = jdbc;
         this.loans = loans;
         this.currency = currency;
+    }
+
+    @ApplicationModuleListener
+    void eligibilityRequested(EligibilityCheckRequested e) {
+        insert(e.borrowerId(), "eligibility:" + e.checkId(), "ELIGIBILITY_CHECK",
+                LoanMessages.eligibilityRequested(e.agentName()), e.at());
     }
 
     @ApplicationModuleListener

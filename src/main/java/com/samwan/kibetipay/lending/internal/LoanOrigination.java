@@ -9,12 +9,12 @@ import com.samwan.kibetipay.wallet.WalletApi;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Command side: an agent creates an OFFERED loan and publishes LoanOffered in one transaction.
+ * Command side: once the customer has allowed an eligibility check ({@link EligibilityChecks}),
+ * an agent creates an OFFERED loan and publishes LoanOffered in one transaction.
  * Borrower acceptance publishes LoanApplied to start scoring and disbursement asynchronously.
  */
 @Service
@@ -29,17 +29,17 @@ class LoanOrigination {
     private final ProductCatalog products;
     private final AgentApi agents;
     private final WalletApi wallets;
-    private final JdbcClient jdbc;
+    private final EligibilityChecks eligibility;
     private final ApplicationEventPublisher events;
     private final TransactionTemplate tx;
 
     LoanOrigination(LoanRepository loans, ProductCatalog products, AgentApi agents, WalletApi wallets,
-                    JdbcClient jdbc, ApplicationEventPublisher events, TransactionTemplate tx) {
+                    EligibilityChecks eligibility, ApplicationEventPublisher events, TransactionTemplate tx) {
         this.loans = loans;
         this.products = products;
         this.agents = agents;
         this.wallets = wallets;
-        this.jdbc = jdbc;
+        this.eligibility = eligibility;
         this.events = events;
         this.tx = tx;
     }
@@ -67,9 +67,9 @@ class LoanOrigination {
         if (!wallets.exists(cmd.borrowerId(), cmd.principal().currencyCode())) {
             throw new WalletApi.WalletNotFoundException(cmd.borrowerId(), cmd.principal().currencyCode());
         }
-        if (hasOpenLoan(cmd.borrowerId())) {
-            throw new DomainException.Conflict("open_loan_exists", cmd.borrowerId() + " already has an open loan");
-        }
+        // Consent, then the borrowing limit, the borrower's open loans and defaults, and the agent's
+        // lending limit: an offer the customer could never get approved is never sent.
+        eligibility.requireOfferAllowed(agent, cmd.borrowerId(), product, cmd.principal());
 
         try {
             return tx.execute(s -> {
@@ -86,14 +86,6 @@ class LoanOrigination {
                     .orElseThrow(() -> new DomainException.Conflict("open_loan_exists",
                             cmd.borrowerId() + " already has an open loan"));
         }
-    }
-
-    private boolean hasOpenLoan(String borrowerId) {
-        return jdbc.sql("""
-                        SELECT count(*) FROM lending_loan
-                        WHERE borrower_id = :b AND status IN ('OFFERED', 'APPLIED', 'IN_REVIEW', 'ACTIVE', 'DEFAULTED')
-                        """)
-                .param("b", borrowerId).query(Long.class).single() > 0;
     }
 
     private static Accepted replay(Loan l, Originate cmd) {

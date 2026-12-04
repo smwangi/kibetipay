@@ -282,3 +282,39 @@ export type Commission = {
 };
 
 export type OfferCreated = { loanId: string; replayed: boolean };
+
+// ---------- Eligibility checks (customer consent before an agent sees their borrowing limit) ----------
+
+export type EligibilityStatus = "PENDING" | "APPROVED" | "DENIED" | "EXPIRED";
+
+/** The most the customer can borrow on one product right now. */
+export type ProductLimit = { code: string; name: string; min: Money; max: Money };
+
+/** The agent's view. `eligibility` is present only while the customer's permission lasts. */
+export type AgentEligibilityCheck = {
+  id: string;
+  borrower: string;
+  status: EligibilityStatus;
+  requestedAt: string;
+  respondBy: string;
+  accessUntil: string | null;
+  eligibility: {
+    eligible: boolean;
+    /** null when eligible; "customer_not_eligible" (no reason given) or "agent_limit_reached". */
+    reason: string | null;
+    message: string | null;
+    products: ProductLimit[];
+  } | null;
+};
+
+/** The customer's view of one request, including their own limit once they've allowed it. */
+export type CustomerEligibilityRequest = {
+  id: string;
+  agentName: string;
+  agentCode: string;
+  status: EligibilityStatus;
+  requestedAt: string;
+  respondBy: string;
+  accessUntil: string | null;
+  eligibility: { eligible: boolean; message: string | null; products: ProductLimit[] } | null;
+};

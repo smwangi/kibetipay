@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { EligibilityRequests } from "@/components/eligibility-requests";
 import { Card, EmptyState, ErrorNote, Loading, PageHeader, StatusBadge } from "@/components/ui";
 import { formatAmount, formatDate, formatMoney, formatPercentBps } from "@/lib/format";
 import { useCurrency, useLoanProducts, useLoans } from "@/lib/hooks";
@@ -13,6 +14,7 @@ export default function LoansPage() {
     <>
       <PageHeader title="Loans" description="Loans are arranged through your KibetiPay agent. Offers they make for you appear here." />
       <div className="space-y-6">
+        <EligibilityRequests />
         <Card>
           <h2 className="mb-2 font-semibold">Your loans</h2>
           {isLoading ? (
@@ -20,7 +22,7 @@ export default function LoansPage() {
           ) : error ? (
             <ErrorNote error={error} />
           ) : !loans?.length ? (
-            <EmptyState title="No loans yet">Ask your agent about a loan. Their offer will show up here for you to review.</EmptyState>
+            <EmptyState title="No loans yet">Ask your agent about a loan. They&apos;ll first ask to see how much you can borrow; their offer then shows up here for you to review.</EmptyState>
           ) : (
             <ul className="divide-y divide-border">
               {loans.map((loan) => (
