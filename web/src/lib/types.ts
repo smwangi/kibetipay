@@ -318,3 +318,17 @@ export type CustomerEligibilityRequest = {
   accessUntil: string | null;
   eligibility: { eligible: boolean; message: string | null; products: ProductLimit[] } | null;
 };
+
+// ---------- Customer lookup ----------
+
+/** Result of an exact phone-number or username lookup; `userId` is what follow-up requests send. */
+export type LookupResult = {
+  match: "FOUND" | "NO_WALLET" | "NOT_FOUND" | "SELF";
+  userId: string | null;
+  /** Masked, e.g. "Bob K."; null when the account has no name on file. */
+  displayName: string | null;
+  /** Masked, e.g. "0712 ••• 678". */
+  phone: string | null;
+};
+
+export type CustomerMe = { userId: string; fullName: string | null; phone: string | null };

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, type ComponentType, type ReactNode } from "react";
-import { useAgent, useMe, useNotifications } from "@/lib/hooks";
+import { useAgent, useCustomerMe, useMe, useNotifications } from "@/lib/hooks";
 import { cn, Loading } from "./ui";
 import {
   ActivityIcon,
@@ -68,6 +68,7 @@ function useSignOut() {
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const { data: me } = useMe();
+  const { data: profile } = useCustomerMe();
   const { data: agent } = useAgent();
   const isAgent = Boolean(agent);
   const unread = useUnread();
@@ -98,7 +99,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="border-t border-border pt-4">
           {me && (
             <p className="truncate px-3 pb-2 text-sm text-muted">
-              Signed in as <span className="font-medium text-text">{me.username}</span>
+              Signed in as <span className="font-medium text-text">{profile?.fullName ?? me.username}</span>
             </p>
           )}
           <button

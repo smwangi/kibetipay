@@ -9,6 +9,21 @@ Authorization: Basic alice alice-dev
 POST {{base}}/api/wallets
 Authorization: Basic bob bob-dev
 
+### Who is this? Exact phone number (any common form) or username; answers FOUND / NO_WALLET / NOT_FOUND / SELF
+GET {{base}}/api/customers/lookup?q=0700000102
+Authorization: Basic alice alice-dev
+
+### Your own name and phone
+GET {{base}}/api/customers/me
+Authorization: Basic alice alice-dev
+
+### Staff record a customer's name and phone
+PUT {{base}}/api/admin/customers/alice
+Authorization: Basic admin admin-dev
+Content-Type: application/json
+
+{ "fullName": "Alice Wambui", "phone": "0700 000 101" }
+
 ### Deposit (simulated M-Pesa top-up). Re-send with the same key: balance does not change.
 POST {{base}}/api/wallets/me/deposits
 Authorization: Basic alice alice-dev
