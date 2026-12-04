@@ -46,6 +46,7 @@ class RepaymentConcurrencyIntegrationTest {
     @Autowired WalletApi wallets;
     @Autowired PoolFundingService pool;
     @Autowired LoanOrigination origination;
+    @Autowired EligibilityChecks eligibility;
     @Autowired LoanOfferService offers;
     @Autowired LoanRepository loans;
     @Autowired RepaymentService repayments;
@@ -68,6 +69,8 @@ class RepaymentConcurrencyIntegrationTest {
         wallets.open(borrower, KES);
         wallets.deposit(borrower, kes(20_000_00), "deposit:" + borrower);   // savings buffer + repayment funds
         pool.fund(kes(1_000_000_00), "fin-" + run);
+
+        Consent.grant(eligibility, agentUser, borrower);
 
         loanId = origination.originate(new LoanOrigination.Originate(agentUser, borrower, "SOKO-28", kes(3_000_00),
                 "loan-" + run)).loanId();

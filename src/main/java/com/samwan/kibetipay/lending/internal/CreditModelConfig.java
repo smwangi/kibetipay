@@ -4,7 +4,6 @@ import com.samwan.kibetipay.wallet.WalletApi;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Fallback;
-import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * The scorecard is the safe default credit model. When the ML model arrives (phase 5), it is
@@ -27,7 +26,7 @@ class CreditModelConfig {
 
     @Bean
     @Fallback
-    CreditModel scorecardCreditModel(JdbcClient jdbc, WalletApi wallets) {
-        return new ScorecardCreditModel(jdbc, wallets);
+    CreditModel scorecardCreditModel(BorrowingLimits limits, WalletApi wallets) {
+        return new ScorecardCreditModel(limits, wallets);
     }
 }

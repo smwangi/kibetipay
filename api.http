@@ -86,7 +86,26 @@ Authorization: Basic admin admin-dev
 GET {{base}}/api/loans/products
 Authorization: Basic alice alice-dev
 
-### Sub-agent otieno creates an offer for alice (202; assessment follows acceptance)
+### Sub-agent otieno asks to see how much alice can borrow (she must allow it within 15 minutes)
+POST {{base}}/api/agents/me/eligibility-checks
+Authorization: Basic otieno otieno-dev
+Content-Type: application/json
+
+{ "borrower": "alice" }
+
+### Alice sees the request
+GET {{base}}/api/loans/eligibility-checks
+Authorization: Basic alice alice-dev
+
+### Alice allows it (or POST .../deny to refuse, or to withdraw permission she gave)
+POST {{base}}/api/loans/eligibility-checks/REPLACE-CHECK-ID/allow
+Authorization: Basic alice alice-dev
+
+### Otieno sees her limit per product for the next 24 hours
+GET {{base}}/api/agents/me/eligibility-checks/REPLACE-CHECK-ID
+Authorization: Basic otieno otieno-dev
+
+### Otieno offers alice a loan within that limit (202; assessment follows acceptance)
 POST {{base}}/api/agents/me/loans
 Authorization: Basic otieno otieno-dev
 Idempotency-Key: loan-00000001

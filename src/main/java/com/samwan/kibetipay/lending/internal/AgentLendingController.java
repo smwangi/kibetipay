@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -30,14 +31,27 @@ class AgentLendingController {
     private final LoanQueryService queries;
     private final AgentApi agents;
     private final WalletApi wallets;
+    private final EligibilityChecks eligibility;
 
     AgentLendingController(LoanOrigination origination, RepaymentService repayments, LoanQueryService queries,
-                           AgentApi agents, WalletApi wallets) {
+                           AgentApi agents, WalletApi wallets, EligibilityChecks eligibility) {
         this.origination = origination;
         this.repayments = repayments;
         this.queries = queries;
         this.agents = agents;
         this.wallets = wallets;
+        this.eligibility = eligibility;
+    }
+
+    /** Asks the customer to let this agent see how much they can borrow. Required before an offer. */
+    @PostMapping("/api/agents/me/eligibility-checks")
+    EligibilityChecks.AgentCheck requestEligibility(@Valid @RequestBody EligibilityRequest body) {
+        return eligibility.request(CurrentUser.id(), body.borrower().trim());
+    }
+
+    @GetMapping("/api/agents/me/eligibility-checks/{id}")
+    EligibilityChecks.AgentCheck eligibilityCheck(@PathVariable UUID id) {
+        return eligibility.forAgent(CurrentUser.id(), id);
     }
 
     @PostMapping("/api/agents/me/loans")
@@ -75,6 +89,8 @@ class AgentLendingController {
             @NotBlank @Size(max = 64) String borrower,
             @NotBlank String productCode,
             @NotNull @DecimalMin("1.00") @Digits(integer = 9, fraction = 2) BigDecimal principal) {}
+
+    record EligibilityRequest(@NotBlank @Size(max = 64) String borrower) {}
 
     record CollectionRequest(@NotNull UUID loanId,
                              @NotNull @DecimalMin("1.00") @Digits(integer = 9, fraction = 2) BigDecimal amount) {}

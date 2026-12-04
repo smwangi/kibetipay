@@ -4,15 +4,16 @@ import Link from "next/link";
 import { useState, type SubmitEvent } from "react";
 import { useSWRConfig } from "swr";
 import { AgentGate } from "@/components/agent";
-import { Button, Card, Dl, ErrorNote, Field, Loading, Notice, PageHeader } from "@/components/ui";
+import { Button, Card, Dl, ErrorNote, Field, Loading, Notice, PageHeader, Spinner } from "@/components/ui";
 import { api, newIdempotencyKey } from "@/lib/api";
-import { formatMoney, formatPercentBps } from "@/lib/format";
-import { useCurrency, useLoanProducts } from "@/lib/hooks";
-import type { LoanProduct, OfferCreated } from "@/lib/types";
+import { formatDateTime, formatMoney, formatPercentBps } from "@/lib/format";
+import { useEligibilityCheck, useLoanProducts } from "@/lib/hooks";
+import type { AgentEligibilityCheck, LoanProduct, OfferCreated, ProductLimit } from "@/lib/types";
 
 /**
- * An agent offers a loan to a customer. The customer reviews the terms in their own app and
- * accepts or declines; only acceptance starts the credit decision and disbursement.
+ * An agent offers a loan to a customer in two steps. First the customer allows the agent to see
+ * how much they can borrow; then the agent offers an amount within that limit. The customer still
+ * reviews the terms in their own app before anything is decided.
  */
 export default function NewOfferPage() {
   return (
@@ -21,43 +22,166 @@ export default function NewOfferPage() {
         <>
           <PageHeader
             title="New loan offer"
-            description="The customer sees the offer in their KibetiPay app and decides whether to accept it."
+            description="Ask the customer to share how much they can borrow, then offer an amount within it."
           />
-          <OfferForm />
+          <OfferFlow />
         </>
       )}
     </AgentGate>
   );
 }
 
-function OfferForm() {
+function OfferFlow() {
+  const [checkId, setCheckId] = useState<string | null>(null);
+  const { data: check, error } = useEligibilityCheck(checkId);
+
+  if (!checkId) return <AskForm onAsked={setCheckId} />;
+  if (error) {
+    return (
+      <Card className="max-w-lg space-y-4">
+        <ErrorNote error={error} />
+        <StartOver onClick={() => setCheckId(null)} />
+      </Card>
+    );
+  }
+  if (!check) return <Card className="max-w-lg"><Loading /></Card>;
+  return <CheckStep check={check} onAskAgain={setCheckId} onStartOver={() => setCheckId(null)} />;
+}
+
+/** Step 1: ask the customer for permission. */
+function AskForm({ onAsked }: { onAsked: (id: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const borrower = String(new FormData(event.currentTarget).get("borrower") ?? "").trim();
+    setBusy(true);
+    setError(null);
+    try {
+      const check = await api<AgentEligibilityCheck>("/agents/me/eligibility-checks", { method: "POST", body: { borrower } });
+      onAsked(check.id);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="max-w-lg">
+      <form onSubmit={onSubmit} className="space-y-5">
+        <Field id="borrower" name="borrower" label="Customer's username" required maxLength={64} autoComplete="off"
+          hint="They get a request in their KibetiPay app to let you see how much they can borrow." />
+        <ErrorNote error={error} />
+        <Button type="submit" busy={busy}>Check eligibility</Button>
+      </form>
+    </Card>
+  );
+}
+
+function CheckStep({ check, onAskAgain, onStartOver }: {
+  check: AgentEligibilityCheck;
+  onAskAgain: (id: string) => void;
+  onStartOver: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function askAgain() {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await api<AgentEligibilityCheck>("/agents/me/eligibility-checks", { method: "POST", body: { borrower: check.borrower } });
+      onAskAgain(next.id);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const who = <strong>{check.borrower}</strong>;
+
+  if (check.status === "PENDING") {
+    return (
+      <Card className="max-w-lg space-y-4">
+        <div className="flex items-center gap-3">
+          <Spinner />
+          <p>Waiting for {who} to allow the check…</p>
+        </div>
+        <p className="text-sm text-muted">
+          Ask them to open <strong>Loans</strong> in their KibetiPay app and tap Allow. The request expires at{" "}
+          {formatDateTime(check.respondBy)}.
+        </p>
+        <StartOver onClick={onStartOver} />
+      </Card>
+    );
+  }
+
+  if (check.status !== "APPROVED" || !check.eligibility) {
+    return (
+      <Card className="max-w-lg space-y-4">
+        <Notice tone="warning">
+          {check.status === "DENIED"
+            ? <>{who} didn&apos;t allow the check. You can&apos;t make them an offer without it.</>
+            : <>The request to {who} has expired, or they withdrew their permission.</>}
+        </Notice>
+        <ErrorNote error={error} />
+        <div className="flex flex-wrap items-center gap-4">
+          <Button variant="secondary" busy={busy} onClick={askAgain}>Ask again</Button>
+          <StartOver onClick={onStartOver} />
+        </div>
+      </Card>
+    );
+  }
+
+  if (!check.eligibility.eligible) {
+    return (
+      <Card className="max-w-lg space-y-4">
+        <Notice tone="warning">
+          {check.eligibility.reason === "agent_limit_reached"
+            ? check.eligibility.message
+            : <>{who} can&apos;t take a new loan right now. They can see why in their app.</>}
+        </Notice>
+        <StartOver onClick={onStartOver} />
+      </Card>
+    );
+  }
+
+  return <OfferForm check={check} limits={check.eligibility.products} onStartOver={onStartOver} />;
+}
+
+/** Step 2: the offer, limited to what the customer can borrow on each product. */
+function OfferForm({ check, limits, onStartOver }: {
+  check: AgentEligibilityCheck;
+  limits: ProductLimit[];
+  onStartOver: () => void;
+}) {
   const { data: products, isLoading } = useLoanProducts();
-  const currency = useCurrency() ?? "KES";
   const { mutate } = useSWRConfig();
   const [key, setKey] = useState(newIdempotencyKey);
   const [code, setCode] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [sent, setSent] = useState<{ borrower: string; product: string; amount: string } | null>(null);
+  const [sent, setSent] = useState<{ product: string; amount: string } | null>(null);
 
-  const active = products?.filter((p) => p.active) ?? [];
-  const product: LoanProduct | undefined = active.find((p) => p.code === code) ?? active[0];
+  const limit = limits.find((l) => l.code === code) ?? limits[0];
+  const product: LoanProduct | undefined = products?.find((p) => p.code === limit?.code);
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!product) return;
-    const form = new FormData(event.currentTarget);
-    const borrower = String(form.get("borrower") ?? "").trim();
-    const principal = Number(form.get("principal"));
+    if (!limit) return;
+    const principal = Number(new FormData(event.currentTarget).get("principal"));
     setBusy(true);
     setError(null);
     try {
       await api<OfferCreated>("/agents/me/loans", {
         method: "POST",
         idempotencyKey: key,
-        body: { borrower, productCode: product.code, principal },
+        body: { borrower: check.borrower, productCode: limit.code, principal },
       });
-      setSent({ borrower, product: product.name, amount: formatMoney({ minor: Math.round(principal * 100), currency }) });
+      setSent({ product: limit.name, amount: formatMoney({ minor: Math.round(principal * 100), currency: limit.max.currency }) });
       void mutate((k) => typeof k === "string" && k.includes("/agents/me"));
     } catch (e) {
       setError(e);
@@ -72,15 +196,15 @@ function OfferForm() {
     return (
       <Card className="max-w-lg space-y-4">
         <Notice tone="success">
-          Offer sent: a {sent.product} of {sent.amount} for <strong>{sent.borrower}</strong>. They&apos;ll get a notification and
+          Offer sent: a {sent.product} of {sent.amount} for <strong>{check.borrower}</strong>. They&apos;ll get a notification and
           can accept or decline it in their app.
         </Notice>
         <div className="flex flex-wrap gap-3">
           <Link href="/agent/loans?filter=OFFERED" className="font-medium text-brand">See open offers</Link>
           <button
             onClick={() => {
-              setSent(null);
               setKey(newIdempotencyKey());
+              onStartOver();
             }}
             className="font-medium text-brand"
           >
@@ -94,46 +218,63 @@ function OfferForm() {
   return (
     <Card className="max-w-lg">
       <form onSubmit={onSubmit} className="space-y-5">
-        <Field id="borrower" name="borrower" label="Customer's username" required maxLength={64} autoComplete="off"
-          hint="They need a KibetiPay wallet and no other open loan or offer." />
+        <Notice tone="success">
+          <strong>{check.borrower}</strong> allowed the check. You can offer them a loan until{" "}
+          {check.accessUntil ? formatDateTime(check.accessUntil) : "their permission ends"}.
+        </Notice>
         <div className="space-y-1.5">
           <label htmlFor="product" className="block text-sm font-medium">Product</label>
           <select
             id="product"
-            value={product?.code ?? ""}
+            value={limit?.code ?? ""}
             onChange={(e) => setCode(e.target.value)}
             className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-base outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft"
           >
-            {active.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
+            {limits.map((l) => <option key={l.code} value={l.code}>{l.name}: up to {formatMoney(l.max)}</option>)}
           </select>
         </div>
-        {product && (
+        {limit && (
           <>
             <Dl
               items={[
-                ["Term", `${product.tenorDays} days, ${product.installments} instalment${product.installments === 1 ? "" : "s"}`],
-                ["Interest", formatPercentBps(product.interestBps)],
-                ["Fee", formatPercentBps(product.feeBps)],
-                ["Amount", `${formatMoney({ minor: product.minPrincipalMinor, currency })} to ${formatMoney({ minor: product.maxPrincipalMinor, currency })}`],
-                ["First loan", `up to ${formatMoney({ minor: product.firstLoanMaxMinor, currency })}`],
+                ["Can borrow", `${formatMoney(limit.min)} to ${formatMoney(limit.max)}`],
+                ...(product
+                  ? ([
+                      ["Term", `${product.tenorDays} days, ${product.installments} instalment${product.installments === 1 ? "" : "s"}`],
+                      ["Interest", formatPercentBps(product.interestBps)],
+                      ["Fee", formatPercentBps(product.feeBps)],
+                    ] as [string, string][])
+                  : []),
               ]}
             />
             <Field
+              key={limit.code}
               id="principal"
               name="principal"
               type="number"
-              label={`Amount (${currency})`}
+              label={`Amount (${limit.max.currency})`}
               required
-              min={product.minPrincipalMinor / 100}
-              max={product.maxPrincipalMinor / 100}
+              min={limit.min.minor / 100}
+              max={limit.max.minor / 100}
               step="0.01"
-              hint="A customer's first loan is capped lower; the limit grows as they repay."
+              hint="The customer still reviews the terms and decides whether to accept."
             />
           </>
         )}
         <ErrorNote error={error} />
-        <Button type="submit" busy={busy} disabled={!product}>Send offer</Button>
+        <div className="flex flex-wrap items-center gap-4">
+          <Button type="submit" busy={busy} disabled={!limit}>Send offer</Button>
+          <StartOver onClick={onStartOver} />
+        </div>
       </form>
     </Card>
+  );
+}
+
+function StartOver({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="text-sm font-medium text-brand">
+      Use a different customer
+    </button>
   );
 }

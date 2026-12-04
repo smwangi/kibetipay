@@ -3,7 +3,6 @@ package com.samwan.kibetipay.lending.internal;
 import com.samwan.kibetipay.wallet.WalletApi;
 import java.util.ArrayList;
 import java.util.List;
-import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Transparent scorecard (0-100) built from the borrower's own history on the platform.
@@ -16,11 +15,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  */
 class ScorecardCreditModel implements CreditModel {
 
-    private final JdbcClient jdbc;
+    private final BorrowingLimits limits;
     private final WalletApi wallets;
 
-    ScorecardCreditModel(JdbcClient jdbc, WalletApi wallets) {
-        this.jdbc = jdbc;
+    ScorecardCreditModel(BorrowingLimits limits, WalletApi wallets) {
+        this.limits = limits;
         this.wallets = wallets;
     }
 
@@ -31,17 +30,8 @@ class ScorecardCreditModel implements CreditModel {
 
     @Override
     public Score score(String borrowerId, Product product, long principalMinor) {
-        var history = jdbc.sql("""
-                        SELECT
-                          count(*) FILTER (WHERE status = 'REPAID')    AS repaid,
-                          count(*) FILTER (WHERE status = 'DEFAULTED') AS defaulted,
-                          coalesce(max(principal_minor) FILTER (WHERE status = 'REPAID'), 0) AS largest_repaid
-                        FROM lending_loan WHERE borrower_id = :b
-                        """)
-                .param("b", borrowerId)
-                .query((rs, i) -> new long[] {rs.getLong("repaid"), rs.getLong("defaulted"), rs.getLong("largest_repaid")})
-                .single();
-        long repaid = history[0], defaulted = history[1], largestRepaid = history[2];
+        var history = limits.history(borrowerId);
+        long repaid = history.repaid(), defaulted = history.defaulted();
 
         int score = 50;
         List<String> reasons = new ArrayList<>();
@@ -58,8 +48,8 @@ class ScorecardCreditModel implements CreditModel {
             reasons.add("repaid_loans:" + repaid);
         }
 
-        // Loan ladder: first loan capped; afterwards at most 2x the largest loan repaid so far.
-        long ladderCap = repaid == 0 ? product.firstLoanMaxMinor() : Math.max(product.firstLoanMaxMinor(), largestRepaid * 2);
+        // Normally caught before the offer (EligibilityChecks); checked again because history can change.
+        long ladderCap = BorrowingLimits.ladderCap(product, history);
         if (principalMinor > ladderCap) {
             reasons.add("above_ladder_limit:" + ladderCap);
             hardDecline = true;

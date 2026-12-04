@@ -20,7 +20,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -40,7 +39,7 @@ class LoanDecisionSaga {
     private final AgentApi agents;
     private final RiskApi risk;
     private final WalletApi wallets;
-    private final JdbcClient jdbc;
+    private final BorrowingLimits limits;
     private final LendingProperties props;
     private final ApplicationEventPublisher events;
     private final TransactionTemplate tx;
@@ -48,7 +47,7 @@ class LoanDecisionSaga {
     private final LendingTelemetry telemetry;
 
     LoanDecisionSaga(LoanRepository loans, ProductCatalog products, CreditModel creditModel, AgentApi agents,
-                     RiskApi risk, WalletApi wallets, JdbcClient jdbc, LendingProperties props,
+                     RiskApi risk, WalletApi wallets, BorrowingLimits limits, LendingProperties props,
                      ApplicationEventPublisher events, TransactionTemplate tx, Clock clock, LendingTelemetry telemetry) {
         this.loans = loans;
         this.products = products;
@@ -56,7 +55,7 @@ class LoanDecisionSaga {
         this.agents = agents;
         this.risk = risk;
         this.wallets = wallets;
-        this.jdbc = jdbc;
+        this.limits = limits;
         this.props = props;
         this.events = events;
         this.tx = tx;
@@ -89,7 +88,7 @@ class LoanDecisionSaga {
 
         // 2. Agent exposure: an agent's outstanding book may not exceed its lending limit.
         var agent = agents.get(loan.agentId());
-        long exposure = agentExposure(agent.id()) + loan.principal().minor();
+        long exposure = limits.agentExposure(agent.id()) + loan.principal().minor();
         if (exposure > agent.lendingLimit().minor()) {
             decline(loanId, DeclineReason.AGENT_LIMIT, "agent_limit_exceeded");
             return;
@@ -172,12 +171,4 @@ class LoanDecisionSaga {
         }
     }
 
-    private long agentExposure(UUID agentId) {
-        return jdbc.sql("""
-                        SELECT coalesce(sum(i.principal_due - i.principal_paid), 0)
-                        FROM lending_installment i JOIN lending_loan l ON l.id = i.loan_id
-                        WHERE l.agent_id = :a AND l.status IN ('ACTIVE', 'DEFAULTED')
-                        """)
-                .param("a", agentId).query(Long.class).single();
-    }
 }

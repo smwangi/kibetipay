@@ -41,6 +41,7 @@ class LoanNotificationsIntegrationTest {
     @Autowired WalletApi wallets;
     @Autowired PoolFundingService pool;
     @Autowired LoanOrigination origination;
+    @Autowired EligibilityChecks eligibility;
     @Autowired LoanOfferService offers;
     @Autowired LoanRepository loans;
     @Autowired RepaymentService repayments;
@@ -57,6 +58,8 @@ class LoanNotificationsIntegrationTest {
         wallets.open(borrower, "KES");
         wallets.deposit(borrower, kes(20_000_00), "deposit:" + borrower);
         pool.fund(kes(1_000_000_00), "note-" + run);
+
+        Consent.grant(eligibility, agent, borrower);
 
         UUID loanId = origination.originate(new LoanOrigination.Originate(agent, borrower, "SOKO-28", kes(3_000_00),
                 "loan-" + run)).loanId();

@@ -14,6 +14,9 @@ public final class LendingEvents {
     /** Internal kick-off of the async approval/disbursement saga. */
     public record LoanApplied(UUID loanId) {}
 
+    /** An agent asked to see how much the customer can borrow; the customer must allow or deny it. */
+    public record EligibilityCheckRequested(UUID checkId, String borrowerId, String agentName, Instant at) {}
+
     public record LoanOffered(UUID loanId, String borrowerId, Instant at) {}
 
     public record LoanDisbursed(UUID loanId, String borrowerId, UUID agentId, long principalMinor,
