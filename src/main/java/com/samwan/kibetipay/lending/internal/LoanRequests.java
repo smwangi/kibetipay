@@ -18,8 +18,10 @@ import java.text.DecimalFormatSymbols;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
@@ -41,7 +43,8 @@ class LoanRequests {
 
     enum Status { PENDING, OFFERED, DECLINED, CANCELLED, EXPIRED }
 
-    record AgentOption(UUID id, String code, String name, String region) {}
+    /** {@code preferred}: the customer's preferred agent, listed first. */
+    record AgentOption(UUID id, String code, String name, String region, boolean preferred) {}
 
     record CustomerRequest(UUID id, String agentName, String agentCode, String productCode, String productName,
                            Money principal, Status status, Instant requestedAt, Instant expiresAt, UUID loanId) {}
@@ -78,13 +81,53 @@ class LoanRequests {
     }
 
     List<AgentOption> agentsFor(String borrowerId) {
+        UUID preferred = preferredAgentId(borrowerId);
         return agents.active().stream().filter(a -> !a.userId().equals(borrowerId))
-                .map(a -> new AgentOption(a.id(), a.code(), a.displayName(), a.region())).toList();
+                .map(a -> new AgentOption(a.id(), a.code(), a.displayName(), a.region(), a.id().equals(preferred)))
+                .sorted(Comparator.comparing(AgentOption::preferred).reversed())
+                .toList();
+    }
+
+    // ---- Preferred agent -------------------------------------------------------------------
+
+    /** The customer's preferred agent, if set and still active. */
+    Optional<AgentOption> preferredAgent(String borrowerId) {
+        return agentsFor(borrowerId).stream().filter(AgentOption::preferred).findFirst();
+    }
+
+    AgentOption setPreferredAgent(String borrowerId, UUID agentId) {
+        AgentView agent = agents.get(agentId);
+        if (!agent.isActive()) {
+            throw new DomainException.RuleViolation("agent_unavailable", "That agent isn't taking loan requests right now.");
+        }
+        if (agent.userId().equals(borrowerId)) {
+            throw new DomainException.RuleViolation("self_lending", "Agents can't lend to themselves.");
+        }
+        jdbc.sql("""
+                        INSERT INTO lending_preferred_agent (borrower_id, agent_id, updated_at) VALUES (:b, :a, :now)
+                        ON CONFLICT (borrower_id) DO UPDATE SET agent_id = :a, updated_at = :now
+                        """)
+                .param("b", borrowerId).param("a", agentId).param("now", Timestamp.from(Instant.now(clock))).update();
+        return new AgentOption(agent.id(), agent.code(), agent.displayName(), agent.region(), true);
+    }
+
+    void clearPreferredAgent(String borrowerId) {
+        jdbc.sql("DELETE FROM lending_preferred_agent WHERE borrower_id = :b").param("b", borrowerId).update();
+    }
+
+    private UUID preferredAgentId(String borrowerId) {
+        return jdbc.sql("SELECT agent_id FROM lending_preferred_agent WHERE borrower_id = :b")
+                .param("b", borrowerId).query(UUID.class).optional().orElse(null);
     }
 
     // ---- Customer side ---------------------------------------------------------------------
 
     CustomerRequest request(String borrowerId, UUID agentId, String productCode, Money principal) {
+        return request(borrowerId, agentId, productCode, principal, false);
+    }
+
+    /** {@code rememberAgent}: also make this agent the customer's preferred one, in the same transaction. */
+    CustomerRequest request(String borrowerId, UUID agentId, String productCode, Money principal, boolean rememberAgent) {
         AgentView agent = agents.get(agentId);
         if (!agent.isActive()) {
             throw new DomainException.RuleViolation("agent_unavailable", "That agent isn't taking loan requests right now.");
@@ -126,6 +169,9 @@ class LoanRequests {
                         .param("p", product.code()).param("amount", principal.minor()).param("cur", principal.currencyCode())
                         .param("now", Timestamp.from(now)).param("exp", Timestamp.from(expires)).update();
                 eligibility.grant(agent, borrowerId, expires);
+                if (rememberAgent) {
+                    setPreferredAgent(borrowerId, agent.id());
+                }
                 String name = customers.profile(borrowerId).map(CustomerDirectory.Profile::fullName).orElse(borrowerId);
                 events.publishEvent(new LoanRequested(id, agent.userId(), name, product.name(), principal.minor(),
                         principal.currencyCode(), now));
