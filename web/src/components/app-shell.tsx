@@ -13,6 +13,7 @@ import {
   ChartIcon,
   ChatIcon,
   HomeIcon,
+  InboxIcon,
   LoanIcon,
   Logo,
   LogoutIcon,
@@ -37,6 +38,7 @@ const NAV: NavItem[] = [
 /** Shown only to agents (GET /agents/me succeeds). */
 const AGENT_NAV: NavItem[] = [
   { href: "/agent", label: "Overview", icon: AgentIcon, mobile: false },
+  { href: "/agent/requests", label: "Loan requests", icon: InboxIcon, mobile: false },
   { href: "/agent/loans", label: "Loan book", icon: BookIcon, mobile: false },
   { href: "/agent/offer", label: "New offer", icon: PlusIcon, mobile: false },
 ];

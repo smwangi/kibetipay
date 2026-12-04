@@ -17,6 +17,14 @@ public final class LendingEvents {
     /** An agent asked to see how much the customer can borrow; the customer must allow or deny it. */
     public record EligibilityCheckRequested(UUID checkId, String borrowerId, String agentName, Instant at) {}
 
+    /** A customer asked an agent for a loan. Names are for the agent's notification. */
+    public record LoanRequested(UUID requestId, String agentUserId, String borrowerName, String productName,
+                                long principalMinor, String currency, Instant at) {}
+
+    /** The agent turned the customer's request down. */
+    public record LoanRequestDeclined(UUID requestId, String borrowerId, String agentName, String productName,
+                                      Instant at) {}
+
     public record LoanOffered(UUID loanId, String borrowerId, Instant at) {}
 
     public record LoanDisbursed(UUID loanId, String borrowerId, UUID agentId, long principalMinor,
