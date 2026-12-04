@@ -114,7 +114,11 @@ POST {{base}}/api/loans/requests
 Authorization: Basic alice alice-dev
 Content-Type: application/json
 
-{ "agentId": "REPLACE-AGENT-ID", "productCode": "SOKO-28", "principal": 3000.00 }
+{ "agentId": "REPLACE-AGENT-ID", "productCode": "SOKO-28", "principal": 3000.00, "rememberAgent": true }
+
+### Alice's preferred agent (204 when none); PUT { "agentId": ... } sets it, DELETE removes it
+GET {{base}}/api/loans/preferred-agent
+Authorization: Basic alice alice-dev
 
 ### The agent sees open requests, then offers (optionally a lower "principal") or declines
 GET {{base}}/api/agents/me/loan-requests

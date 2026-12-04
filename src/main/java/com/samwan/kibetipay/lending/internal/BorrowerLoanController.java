@@ -16,9 +16,12 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
@@ -99,7 +102,25 @@ class BorrowerLoanController {
     @PostMapping("/api/loans/requests")
     LoanRequests.CustomerRequest requestLoan(@Valid @RequestBody LoanRequestBody body) {
         return requests.request(CurrentUser.id(), body.agentId(), body.productCode(),
-                Money.ofMajor(body.principal(), wallets.defaultCurrency()));
+                Money.ofMajor(body.principal(), wallets.defaultCurrency()), Boolean.TRUE.equals(body.rememberAgent()));
+    }
+
+    /** The agent filled in first when the customer requests a loan; 204 when none is set. */
+    @GetMapping("/api/loans/preferred-agent")
+    ResponseEntity<LoanRequests.AgentOption> preferredAgent() {
+        return requests.preferredAgent(CurrentUser.id()).map(ResponseEntity::ok)
+                .orElse(ResponseEntity.noContent().build());
+    }
+
+    @PutMapping("/api/loans/preferred-agent")
+    LoanRequests.AgentOption setPreferredAgent(@Valid @RequestBody PreferredAgentBody body) {
+        return requests.setPreferredAgent(CurrentUser.id(), body.agentId());
+    }
+
+    @DeleteMapping("/api/loans/preferred-agent")
+    ResponseEntity<Void> clearPreferredAgent() {
+        requests.clearPreferredAgent(CurrentUser.id());
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/api/loans/requests")
@@ -139,7 +160,10 @@ class BorrowerLoanController {
     }
 
     record LoanRequestBody(@NotNull UUID agentId, @NotBlank @Size(max = 32) String productCode,
-                           @NotNull @DecimalMin("1.00") @Digits(integer = 9, fraction = 2) BigDecimal principal) {}
+                           @NotNull @DecimalMin("1.00") @Digits(integer = 9, fraction = 2) BigDecimal principal,
+                           Boolean rememberAgent) {}
+
+    record PreferredAgentBody(@NotNull UUID agentId) {}
 
     record RepayRequest(@NotNull @DecimalMin("1.00") @Digits(integer = 9, fraction = 2) BigDecimal amount) {}
 }
