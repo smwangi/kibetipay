@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useState, type SubmitEvent } from "react";
 import { useSWRConfig } from "swr";
 import { AgentGate } from "@/components/agent";
+import { PersonLookupStatus } from "@/components/person-lookup";
 import { Button, Card, Dl, ErrorNote, Field, Loading, Notice, PageHeader, Spinner } from "@/components/ui";
 import { api, newIdempotencyKey } from "@/lib/api";
 import { formatDateTime, formatMoney, formatPercentBps } from "@/lib/format";
-import { useEligibilityCheck, useLoanProducts } from "@/lib/hooks";
+import { useEligibilityCheck, useLoanProducts, usePersonLookup } from "@/lib/hooks";
 import type { AgentEligibilityCheck, LoanProduct, OfferCreated, ProductLimit } from "@/lib/types";
 
 /**
@@ -52,10 +53,13 @@ function OfferFlow() {
 function AskForm({ onAsked }: { onAsked: (id: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [text, setText] = useState("");
+  const lookup = usePersonLookup(text);
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const borrower = String(new FormData(event.currentTarget).get("borrower") ?? "").trim();
+    const borrower = lookup.person?.userId;
+    if (!borrower) return;
     setBusy(true);
     setError(null);
     try {
@@ -71,10 +75,15 @@ function AskForm({ onAsked }: { onAsked: (id: string) => void }) {
   return (
     <Card className="max-w-lg">
       <form onSubmit={onSubmit} className="space-y-5">
-        <Field id="borrower" name="borrower" label="Customer's username" required maxLength={64} autoComplete="off"
-          hint="They get a request in their KibetiPay app to let you see how much they can borrow." />
+        <Field id="borrower" name="borrower" label="Customer's phone number or username" required maxLength={64}
+          autoComplete="off" placeholder="e.g. 0712 345 678" value={text} onChange={(e) => setText(e.target.value)}
+          aria-describedby="borrower-status" />
+        <PersonLookupStatus id="borrower-status" lookup={lookup} selfMessage="That's you. Agents can't lend to themselves." />
+        <p className="text-sm text-muted">
+          They get a request in their KibetiPay app to let you see how much they can borrow.
+        </p>
         <ErrorNote error={error} />
-        <Button type="submit" busy={busy}>Check eligibility</Button>
+        <Button type="submit" busy={busy} disabled={!lookup.person}>Check eligibility</Button>
       </form>
     </Card>
   );

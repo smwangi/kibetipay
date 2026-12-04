@@ -3,6 +3,7 @@ package com.samwan.kibetipay;
 import com.samwan.kibetipay.lending.LendingJournalKinds;
 import com.samwan.kibetipay.agent.AgentApi;
 import com.samwan.kibetipay.agent.AgentApi.NewAgent;
+import com.samwan.kibetipay.customer.CustomerDirectory;
 import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.wallet.WalletApi;
 import com.samwan.kibetipay.wallet.WalletApi.JournalRequest;
@@ -21,6 +22,7 @@ import org.springframework.stereotype.Component;
  * same rules as real traffic. Idempotent: every posting has a fixed reference, so restarts are safe.
  *
  * Network: wanjiru (agent, Nairobi) └─ otieno (sub-agent, Kisumu). Borrowers: alice, bob.
+ * Phones: alice 0700 000 101, bob …102, wanjiru …103, otieno …104.
  */
 @Component
 @Profile("dev")
@@ -30,15 +32,22 @@ class DevDataSeeder implements ApplicationRunner {
 
     private final WalletApi wallets;
     private final AgentApi agents;
+    private final CustomerDirectory customers;
 
-    DevDataSeeder(WalletApi wallets, AgentApi agents) {
+    DevDataSeeder(WalletApi wallets, AgentApi agents, CustomerDirectory customers) {
         this.wallets = wallets;
         this.agents = agents;
+        this.customers = customers;
     }
 
     @Override
     public void run(ApplicationArguments args) {
         String currency = wallets.defaultCurrency();
+        // Names and made-up numbers (07000001xx) so lookups can be tried by phone; nothing is ever sent to them.
+        customers.save("alice", "Alice Wambui", "0700000101");
+        customers.save("bob", "Bob Kamau", "0700000102");
+        customers.save("wanjiru", "Wanjiru Njeri", "0700000103");
+        customers.save("otieno", "Otieno Odhiambo", "0700000104");
         for (String user : List.of("alice", "bob")) {
             if (!wallets.exists(user, currency)) {
                 wallets.open(user, currency);

@@ -42,6 +42,11 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.SERVICE_UNAVAILABLE, ex);
     }
 
+    @ExceptionHandler(DomainException.TooManyRequests.class)
+    ProblemDetail tooManyRequests(DomainException ex) {
+        return problem(HttpStatus.TOO_MANY_REQUESTS, ex);
+    }
+
     @ExceptionHandler(OptimisticLockingFailureException.class)
     ProblemDetail optimisticLock(OptimisticLockingFailureException ex) {
         log.info("Optimistic lock conflict: {}", ex.getMessage());

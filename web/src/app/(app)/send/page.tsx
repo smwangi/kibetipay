@@ -3,36 +3,38 @@
 import Link from "next/link";
 import { useEffect, useState, type SubmitEvent } from "react";
 import { useSWRConfig } from "swr";
+import { PersonLookupStatus } from "@/components/person-lookup";
 import { TERMINAL_TRANSFER } from "@/components/transfers";
 import { Button, Card, Dl, Field, Notice, PageHeader, Spinner, StatusBadge } from "@/components/ui";
 import { api, newIdempotencyKey } from "@/lib/api";
 import { formatAmount, formatMoney } from "@/lib/format";
-import { useTransfer, useWallet } from "@/lib/hooks";
-import type { TransferAccepted } from "@/lib/types";
+import { usePersonLookup, useTransfer, useWallet } from "@/lib/hooks";
+import type { LookupResult, TransferAccepted } from "@/lib/types";
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
 export default function SendPage() {
   const { data: wallet } = useWallet();
   const [key, setKey] = useState(newIdempotencyKey);
-  const [accepted, setAccepted] = useState<TransferAccepted | null>(null);
+  const [accepted, setAccepted] = useState<{ transfer: TransferAccepted; to: LookupResult } | null>(null);
+  const [recipientText, setRecipientText] = useState("");
+  const lookup = usePersonLookup(recipientText);
   const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<{ recipient?: string; amount?: string }>({});
+  const [fieldErrors, setFieldErrors] = useState<{ amount?: string }>({});
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const recipient = String(form.get("recipient") ?? "").trim();
+    const to = lookup.person;
     const amount = String(form.get("amount") ?? "").trim();
     const note = String(form.get("note") ?? "").trim();
 
     const errors: typeof fieldErrors = {};
-    if (!recipient) errors.recipient = "Enter who you are paying";
     if (!AMOUNT.test(amount) || Number(amount) < 1) errors.amount = "Enter an amount of at least 1.00, with up to 2 decimals";
     else if (wallet && Number(amount) * 100 > wallet.balance.minor) errors.amount = "That is more than your balance";
     setFieldErrors(errors);
-    if (Object.keys(errors).length) return;
+    if (Object.keys(errors).length || !to) return;
 
     setBusy(true);
     setError(null);
@@ -41,9 +43,9 @@ export default function SendPage() {
       const result = await api<TransferAccepted>("/transfers", {
         method: "POST",
         idempotencyKey: key,
-        body: { recipient, amount: Number(amount), note: note || undefined },
+        body: { recipient: to.userId, amount: Number(amount), note: note || undefined },
       });
-      setAccepted(result);
+      setAccepted({ transfer: result, to });
     } catch (e) {
       setError(e instanceof Error ? e.message : "The transfer could not be sent.");
     } finally {
@@ -54,9 +56,11 @@ export default function SendPage() {
   if (accepted) {
     return (
       <TransferProgress
-        accepted={accepted}
+        accepted={accepted.transfer}
+        to={accepted.to}
         onAnother={() => {
           setAccepted(null);
+          setRecipientText("");
           setKey(newIdempotencyKey());
         }}
       />
@@ -68,7 +72,19 @@ export default function SendPage() {
       <PageHeader title="Send money" description="Pay another KibetiPay user instantly." />
       <Card className="max-w-lg">
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
-          <Field id="recipient" name="recipient" label="Recipient username" placeholder="e.g. bob" maxLength={64} autoComplete="off" error={fieldErrors.recipient} />
+          <Field
+            id="recipient"
+            name="recipient"
+            label="Phone number or username"
+            placeholder="e.g. 0712 345 678"
+            maxLength={64}
+            autoComplete="off"
+            value={recipientText}
+            onChange={(e) => setRecipientText(e.target.value)}
+            aria-describedby="recipient-status"
+            aria-invalid={lookup.result && lookup.result.match !== "FOUND" ? true : undefined}
+          />
+          <PersonLookupStatus id="recipient-status" lookup={lookup} selfMessage="That's you. You can't send money to yourself." />
           <Field
             id="amount"
             name="amount"
@@ -80,14 +96,14 @@ export default function SendPage() {
           />
           <Field id="note" name="note" label="Note (optional)" placeholder="What's it for?" maxLength={140} />
           {error && <Notice tone="danger">{error}</Notice>}
-          <Button type="submit" busy={busy} className="w-full">Send money</Button>
+          <Button type="submit" busy={busy} disabled={!lookup.person} className="w-full">Send money</Button>
         </form>
       </Card>
     </>
   );
 }
 
-function TransferProgress({ accepted, onAnother }: { accepted: TransferAccepted; onAnother: () => void }) {
+function TransferProgress({ accepted, to, onAnother }: { accepted: TransferAccepted; to: LookupResult; onAnother: () => void }) {
   const { mutate } = useSWRConfig();
   // Poll until the risk check finishes; SWR stops polling once a final status arrives.
   const { data: transfer } = useTransfer(accepted.transferId, (latest) =>
@@ -124,7 +140,7 @@ function TransferProgress({ accepted, onAnother }: { accepted: TransferAccepted;
         {transfer && (
           <Dl
             items={[
-              ["To", transfer.recipientId],
+              ["To", to.displayName ? `${to.displayName} (${transfer.recipientId})` : transfer.recipientId],
               ["Amount", formatAmount(transfer.amount, transfer.currency)],
               ...(transfer.note ? ([["Note", transfer.note]] as [string, string][]) : []),
               ["Reference", <span key="ref" className="font-mono">{transfer.txnRef}</span>],

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import useSWR, { type SWRConfiguration } from "swr";
 import useSWRInfinite from "swr/infinite";
 import { ApiError, fetcher } from "./api";
@@ -25,6 +26,8 @@ import type {
   WalletSummary,
   AgentEligibilityCheck,
   CustomerEligibilityRequest,
+  CustomerMe,
+  LookupResult,
 } from "./types";
 
 function useApi<T>(path: string | null, config?: SWRConfiguration<T, ApiError>) {
@@ -121,3 +124,41 @@ export const useLoanBook = (filter: BookFilter, agentId?: string) =>
 /** Agents waiting for the customer's answer, and agents who can currently see their limit. */
 export const useEligibilityRequests = () =>
   useApi<CustomerEligibilityRequest[]>("/loans/eligibility-checks", { refreshInterval: 15_000 });
+
+/** The signed-in user's name and phone, when on file. */
+export const useCustomerMe = () => useApi<CustomerMe>("/customers/me", { revalidateOnFocus: false });
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return debounced;
+}
+
+/**
+ * Confirms who a typed phone number or username belongs to, 300 ms after typing stops. Matches the
+ * exact value only (no suggestions), so it confirms someone the user already knows. `person` is set
+ * only for a customer with a wallet who isn't the caller: enable the action only then.
+ */
+export function usePersonLookup(text: string) {
+  const typed = text.trim();
+  const query = useDebounced(typed, 300);
+  const key = query.length >= 3 ? `/customers/lookup?q=${encodeURIComponent(query)}` : null;
+  const { data, error, isLoading } = useApi<LookupResult>(key, {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+    dedupingInterval: 60_000,
+  });
+  const settled = typed === query && key !== null;
+  const result = settled ? data : undefined;
+  return {
+    /** Fewer than 3 characters: nothing is looked up yet. */
+    tooShort: typed.length < 3,
+    checking: typed.length >= 3 && (!settled || isLoading),
+    result,
+    error: settled ? error : undefined,
+    person: result?.match === "FOUND" ? result : null,
+  };
+}

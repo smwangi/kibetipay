@@ -45,4 +45,11 @@ public abstract class DomainException extends RuntimeException {
             initCause(cause);
         }
     }
+
+    /** 429: the caller sent too many requests of this kind; retrying later works. */
+    public static class TooManyRequests extends DomainException {
+        public TooManyRequests(String code, String message) {
+            super(code, message);
+        }
+    }
 }
