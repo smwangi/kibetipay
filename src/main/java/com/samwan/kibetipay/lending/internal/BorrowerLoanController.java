@@ -10,7 +10,9 @@ import com.samwan.kibetipay.wallet.WalletApi;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -35,16 +37,18 @@ class BorrowerLoanController {
     private final WalletApi wallets;
     private final LoanOfferService offers;
     private final EligibilityChecks eligibility;
+    private final LoanRequests requests;
 
     BorrowerLoanController(LendingQueries queries, RepaymentService repayments, ProductCatalog products,
                            WalletApi wallets, LoanOfferService offers,
-                           EligibilityChecks eligibility) {
+                           EligibilityChecks eligibility, LoanRequests requests) {
         this.queries = queries;
         this.repayments = repayments;
         this.products = products;
         this.wallets = wallets;
         this.offers = offers;
         this.eligibility = eligibility;
+        this.requests = requests;
     }
 
     @GetMapping("/api/loans/products")
@@ -79,6 +83,35 @@ class BorrowerLoanController {
         return offers.respond(id, CurrentUser.id(), false);
     }
 
+    /** How much the customer can borrow on each product right now, or why they can't. */
+    @GetMapping("/api/loans/limits")
+    EligibilityChecks.CustomerEligibility limits() {
+        return eligibility.customerLimits(CurrentUser.id());
+    }
+
+    /** Agents the customer can ask for a loan. */
+    @GetMapping("/api/loans/agents")
+    List<LoanRequests.AgentOption> agents() {
+        return requests.agentsFor(CurrentUser.id());
+    }
+
+    /** Ask an agent for a loan within the customer's limit. Lets that agent see the limit and offer. */
+    @PostMapping("/api/loans/requests")
+    LoanRequests.CustomerRequest requestLoan(@Valid @RequestBody LoanRequestBody body) {
+        return requests.request(CurrentUser.id(), body.agentId(), body.productCode(),
+                Money.ofMajor(body.principal(), wallets.defaultCurrency()));
+    }
+
+    @GetMapping("/api/loans/requests")
+    List<LoanRequests.CustomerRequest> myRequests() {
+        return requests.forCustomer(CurrentUser.id());
+    }
+
+    @PostMapping("/api/loans/requests/{id}/cancel")
+    LoanRequests.CustomerRequest cancelRequest(@PathVariable UUID id) {
+        return requests.cancel(CurrentUser.id(), id);
+    }
+
     /** Agents asking to see this customer's borrowing limit, and agents who currently can. */
     @GetMapping("/api/loans/eligibility-checks")
     List<EligibilityChecks.CustomerRequest> eligibilityChecks() {
@@ -104,6 +137,9 @@ class BorrowerLoanController {
         return repayments.repay(id, me, RepaymentService.Channel.WALLET,
                 Money.ofMajor(body.amount(), wallets.defaultCurrency()), "wallet:" + me + ":" + key);
     }
+
+    record LoanRequestBody(@NotNull UUID agentId, @NotBlank @Size(max = 32) String productCode,
+                           @NotNull @DecimalMin("1.00") @Digits(integer = 9, fraction = 2) BigDecimal principal) {}
 
     record RepayRequest(@NotNull @DecimalMin("1.00") @Digits(integer = 9, fraction = 2) BigDecimal amount) {}
 }

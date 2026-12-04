@@ -29,6 +29,9 @@ public interface AgentApi {
 
     AgentView get(UUID agentId);
 
+    /** Active agents, by region then name: who a customer can ask for a loan. */
+    List<AgentView> active();
+
     /** Self first, then parent, grandparent ... up to the top agent. Used for commission splits. */
     List<AgentView> lineage(UUID agentId);
 

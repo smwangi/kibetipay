@@ -101,6 +101,29 @@ Authorization: Basic admin admin-dev
 GET {{base}}/api/loans/products
 Authorization: Basic alice alice-dev
 
+### Alice's own borrowing limit per product
+GET {{base}}/api/loans/limits
+Authorization: Basic alice alice-dev
+
+### Agents alice can ask
+GET {{base}}/api/loans/agents
+Authorization: Basic alice alice-dev
+
+### Alice asks an agent for a loan within her limit (use an id from the list above)
+POST {{base}}/api/loans/requests
+Authorization: Basic alice alice-dev
+Content-Type: application/json
+
+{ "agentId": "REPLACE-AGENT-ID", "productCode": "SOKO-28", "principal": 3000.00 }
+
+### The agent sees open requests, then offers (optionally a lower "principal") or declines
+GET {{base}}/api/agents/me/loan-requests
+Authorization: Basic wanjiru wanjiru-dev
+
+###
+POST {{base}}/api/agents/me/loan-requests/REPLACE-REQUEST-ID/offer
+Authorization: Basic wanjiru wanjiru-dev
+
 ### Sub-agent otieno asks to see how much alice can borrow (she must allow it within 15 minutes)
 POST {{base}}/api/agents/me/eligibility-checks
 Authorization: Basic otieno otieno-dev

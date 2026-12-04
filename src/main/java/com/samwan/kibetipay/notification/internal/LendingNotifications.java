@@ -3,6 +3,8 @@ package com.samwan.kibetipay.notification.internal;
 import com.samwan.kibetipay.lending.LendingEvents;
 import com.samwan.kibetipay.lending.LendingEvents.EligibilityCheckRequested;
 import com.samwan.kibetipay.lending.LendingEvents.LoanDeclined;
+import com.samwan.kibetipay.lending.LendingEvents.LoanRequestDeclined;
+import com.samwan.kibetipay.lending.LendingEvents.LoanRequested;
 import com.samwan.kibetipay.lending.LendingEvents.LoanDisbursed;
 import com.samwan.kibetipay.lending.LendingEvents.LoanOffered;
 import com.samwan.kibetipay.lending.LendingEvents.LoanRepaid;
@@ -42,6 +44,19 @@ class LendingNotifications {
     void eligibilityRequested(EligibilityCheckRequested e) {
         insert(e.borrowerId(), "eligibility:" + e.checkId(), "ELIGIBILITY_CHECK",
                 LoanMessages.eligibilityRequested(e.agentName()), e.at());
+    }
+
+    @ApplicationModuleListener
+    void requested(LoanRequested e) {
+        insert(e.agentUserId(), "requested:" + e.requestId(), "LOAN_REQUESTED",
+                LoanMessages.requested(e.borrowerName(), e.productName(),
+                        Amounts.display(Money.of(e.principalMinor(), e.currency()))), e.at());
+    }
+
+    @ApplicationModuleListener
+    void requestDeclined(LoanRequestDeclined e) {
+        insert(e.borrowerId(), "request-declined:" + e.requestId(), "LOAN_REQUEST_DECLINED",
+                LoanMessages.requestDeclined(e.agentName(), e.productName()), e.at());
     }
 
     @ApplicationModuleListener

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { EligibilityRequests } from "@/components/eligibility-requests";
+import { MyLoanRequests } from "@/components/loan-requests";
 import { Card, EmptyState, ErrorNote, Loading, PageHeader, StatusBadge } from "@/components/ui";
 import { formatAmount, formatDate, formatMoney, formatPercentBps } from "@/lib/format";
 import { useCurrency, useLoanProducts, useLoans } from "@/lib/hooks";
@@ -12,9 +13,18 @@ export default function LoansPage() {
 
   return (
     <>
-      <PageHeader title="Loans" description="Loans are arranged through your KibetiPay agent. Offers they make for you appear here." />
+      <PageHeader
+        title="Loans"
+        description="Ask an agent for a loan within your limit. Offers they make for you appear here."
+        action={
+          <Link href="/loans/request" className="inline-flex h-11 items-center rounded-xl bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-strong">
+            Request a loan
+          </Link>
+        }
+      />
       <div className="space-y-6">
         <EligibilityRequests />
+        <MyLoanRequests />
         <Card>
           <h2 className="mb-2 font-semibold">Your loans</h2>
           {isLoading ? (
@@ -22,7 +32,7 @@ export default function LoansPage() {
           ) : error ? (
             <ErrorNote error={error} />
           ) : !loans?.length ? (
-            <EmptyState title="No loans yet">Ask your agent about a loan. They&apos;ll first ask to see how much you can borrow; their offer then shows up here for you to review.</EmptyState>
+            <EmptyState title="No loans yet">Tap Request a loan to ask an agent, or ask your agent in person. Their offer shows up here for you to review.</EmptyState>
           ) : (
             <ul className="divide-y divide-border">
               {loans.map((loan) => (

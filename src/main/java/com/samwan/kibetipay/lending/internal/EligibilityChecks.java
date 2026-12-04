@@ -215,6 +215,42 @@ class EligibilityChecks {
         });
     }
 
+    // ---- Loan requests ---------------------------------------------------------------------------
+
+    /** What the customer can borrow, in their own words. Used before they ask an agent for a loan. */
+    CustomerEligibility customerLimits(String borrowerId) {
+        return customerEligibility(borrowerId);
+    }
+
+    /** What this agent may offer the customer: the customer's limit, capped by the agent's unused limit. */
+    AgentEligibility agentLimits(AgentView agent, String borrowerId) {
+        return forAgent(agent, borrowerId);
+    }
+
+    /**
+     * A customer who asks an agent for a loan lets that agent see their limit and offer, until
+     * {@code until}. Recorded as an allowed check, so it shows in the customer's list and can be withdrawn.
+     */
+    void grant(AgentView agent, String borrowerId, Instant until) {
+        Instant now = Instant.now(clock);
+        jdbc.sql("""
+                        INSERT INTO lending_eligibility_check (id, agent_id, agent_user_id, borrower_id, status,
+                            requested_at, respond_by, decided_at, access_until)
+                        VALUES (:id, :a, :au, :b, 'APPROVED', :now, :now, :now, :until)
+                        """)
+                .param("id", Ids.newId()).param("a", agent.id()).param("au", agent.userId()).param("b", borrowerId)
+                .param("now", Timestamp.from(now)).param("until", Timestamp.from(until)).update();
+    }
+
+    /** Ends every permission this customer gave this agent. */
+    void revoke(UUID agentId, String borrowerId) {
+        jdbc.sql("""
+                        UPDATE lending_eligibility_check SET access_until = :now
+                        WHERE agent_id = :a AND borrower_id = :b AND status = 'APPROVED' AND access_until > :now
+                        """)
+                .param("now", Timestamp.from(Instant.now(clock))).param("a", agentId).param("b", borrowerId).update();
+    }
+
     // ---- Limits ------------------------------------------------------------------------------
 
     private AgentEligibility forAgent(AgentView agent, String borrowerId) {
@@ -232,13 +268,13 @@ class EligibilityChecks {
         return new AgentEligibility(true, null, null, offerable);
     }
 
-    private CustomerEligibility forCustomer(Row row) {
-        Optional<String> blocked = customerBlock(row.borrowerId());
+    private CustomerEligibility customerEligibility(String borrowerId) {
+        Optional<String> blocked = customerBlock(borrowerId);
         if (blocked.isPresent()) {
             return new CustomerEligibility(false, blocked.get(), List.of());
         }
         return new CustomerEligibility(true, "Your limit grows as you repay loans on time.",
-                productLimits(row.borrowerId(), Long.MAX_VALUE));
+                productLimits(borrowerId, Long.MAX_VALUE));
     }
 
     /** A reason the customer can't borrow at all, in their own words; never shown to the agent. */
@@ -278,7 +314,7 @@ class EligibilityChecks {
         AgentView agent = agents.get(r.agentId());
         boolean access = r.grantsAccess(now);
         return new CustomerRequest(r.id(), agent.displayName(), agent.code(), r.effectiveStatus(now), r.requestedAt(),
-                r.respondBy(), access ? r.accessUntil() : null, access ? forCustomer(r) : null);
+                r.respondBy(), access ? r.accessUntil() : null, access ? customerEligibility(r.borrowerId()) : null);
     }
 
     /** The open request or the valid permission for this pair, if any. */

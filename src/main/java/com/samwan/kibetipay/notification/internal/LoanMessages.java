@@ -15,6 +15,17 @@ final class LoanMessages {
         return who + " wants to see how much you can borrow. Go to Loans to allow or deny the request.";
     }
 
+    static String requested(String borrowerName, String product, String amount) {
+        String who = borrowerName == null || borrowerName.isBlank() ? "A customer" : borrowerName;
+        return who + " asked you for a " + name(product) + (amount == null ? "" : " of " + amount)
+                + ". Open Loan requests to make an offer or decline.";
+    }
+
+    static String requestDeclined(String agentName, String product) {
+        String who = agentName == null || agentName.isBlank() ? "Your agent" : agentName;
+        return who + " can't take your request for a " + name(product) + ". You can ask another agent.";
+    }
+
     static String offered(String product, String principal) {
         String what = principal == null ? "a " + name(product) : "a " + name(product) + " of " + principal;
         return "You have an offer for " + what + ". Review the terms before you accept or decline.";

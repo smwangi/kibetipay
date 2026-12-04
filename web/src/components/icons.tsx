@@ -57,6 +57,12 @@ export const BookIcon = (p: IconProps) => (
     <path d="M4 19V5M8 7h7M8 11h7" />
   </Icon>
 );
+export const InboxIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 13l3-8h12l3 8v6H3z" />
+    <path d="M3 13h5l1 2h6l1-2h5" />
+  </Icon>
+);
 export const PlusIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M12 5v14M5 12h14" />

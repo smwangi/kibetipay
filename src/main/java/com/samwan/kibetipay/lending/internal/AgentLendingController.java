@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Agent-facing endpoints: originate loans, collect cash, watch the book. */
@@ -32,15 +33,18 @@ class AgentLendingController {
     private final AgentApi agents;
     private final WalletApi wallets;
     private final EligibilityChecks eligibility;
+    private final LoanRequests requests;
 
     AgentLendingController(LoanOrigination origination, RepaymentService repayments, LoanQueryService queries,
-                           AgentApi agents, WalletApi wallets, EligibilityChecks eligibility) {
+                           AgentApi agents, WalletApi wallets, EligibilityChecks eligibility,
+                           LoanRequests requests) {
         this.origination = origination;
         this.repayments = repayments;
         this.queries = queries;
         this.agents = agents;
         this.wallets = wallets;
         this.eligibility = eligibility;
+        this.requests = requests;
     }
 
     /** Asks the customer to let this agent see how much they can borrow. Required before an offer. */
@@ -52,6 +56,24 @@ class AgentLendingController {
     @GetMapping("/api/agents/me/eligibility-checks/{id}")
     EligibilityChecks.AgentCheck eligibilityCheck(@PathVariable UUID id) {
         return eligibility.forAgent(CurrentUser.id(), id);
+    }
+
+    /** Customers asking this agent for a loan; {@code status=ALL} adds the last 30 days' closed ones. */
+    @GetMapping("/api/agents/me/loan-requests")
+    List<LoanRequests.AgentRequest> loanRequests(@RequestParam(defaultValue = "PENDING") String status) {
+        return requests.forAgent(CurrentUser.id(), !"ALL".equalsIgnoreCase(status));
+    }
+
+    /** Offers the requested amount, or a lower {@code principal}. The customer still accepts the offer. */
+    @PostMapping("/api/agents/me/loan-requests/{id}/offer")
+    LoanRequests.AgentRequest offerFromRequest(@PathVariable UUID id, @Valid @RequestBody(required = false) OfferFromRequest body) {
+        Money lower = body == null || body.principal() == null ? null : Money.ofMajor(body.principal(), wallets.defaultCurrency());
+        return requests.offer(CurrentUser.id(), id, lower);
+    }
+
+    @PostMapping("/api/agents/me/loan-requests/{id}/decline")
+    LoanRequests.AgentRequest declineRequest(@PathVariable UUID id) {
+        return requests.decline(CurrentUser.id(), id);
     }
 
     @PostMapping("/api/agents/me/loans")
@@ -89,6 +111,8 @@ class AgentLendingController {
             @NotBlank @Size(max = 64) String borrower,
             @NotBlank String productCode,
             @NotNull @DecimalMin("1.00") @Digits(integer = 9, fraction = 2) BigDecimal principal) {}
+
+    record OfferFromRequest(@DecimalMin("1.00") @Digits(integer = 9, fraction = 2) BigDecimal principal) {}
 
     record EligibilityRequest(@NotBlank @Size(max = 64) String borrower) {}
 

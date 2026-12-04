@@ -28,6 +28,10 @@ import type {
   CustomerEligibilityRequest,
   CustomerMe,
   LookupResult,
+  AgentLoanRequest,
+  AgentOption,
+  CustomerLoanRequest,
+  LoanLimits,
 } from "./types";
 
 function useApi<T>(path: string | null, config?: SWRConfiguration<T, ApiError>) {
@@ -118,6 +122,9 @@ export const useEligibilityCheck = (id: string | null) =>
   useApi<AgentEligibilityCheck>(id ? `/agents/me/eligibility-checks/${id}` : null, {
     refreshInterval: (latest) => (latest?.status === "PENDING" ? 3_000 : 0),
   });
+/** Customers' loan requests to this agent: open ones, or ALL (includes the last 30 days' closed ones). */
+export const useAgentLoanRequests = (status: "PENDING" | "ALL" = "PENDING") =>
+  useApi<AgentLoanRequest[]>(`/agents/me/loan-requests?status=${status}`, { refreshInterval: 30_000 });
 export const useLoanBook = (filter: BookFilter, agentId?: string) =>
   usePaged<BookLoan>("/agents/me/loans", { filter, agentId });
 
@@ -162,3 +169,9 @@ export function usePersonLookup(text: string) {
     person: result?.match === "FOUND" ? result : null,
   };
 }
+
+// ---------- Customer loan requests ----------
+
+export const useLoanLimits = () => useApi<LoanLimits>("/loans/limits");
+export const useLoanAgents = () => useApi<AgentOption[]>("/loans/agents", { revalidateOnFocus: false });
+export const useMyLoanRequests = () => useApi<CustomerLoanRequest[]>("/loans/requests");

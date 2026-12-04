@@ -104,6 +104,12 @@ class AgentDirectory implements AgentApi {
     }
 
     @Override
+    public List<AgentView> active() {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM agent WHERE status = 'ACTIVE' ORDER BY region, display_name")
+                .query(this::map).list();
+    }
+
+    @Override
     public List<AgentView> lineage(UUID agentId) {
         return jdbc.sql("""
                         WITH RECURSIVE up AS (

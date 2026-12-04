@@ -332,3 +332,42 @@ export type LookupResult = {
 };
 
 export type CustomerMe = { userId: string; fullName: string | null; phone: string | null };
+
+// ---------- Customer loan requests ----------
+
+/** What the signed-in customer can borrow now; `message` explains when they can't. */
+export type LoanLimits = { eligible: boolean; message: string | null; products: ProductLimit[] };
+
+export type AgentOption = { id: string; code: string; name: string; region: string };
+
+export type LoanRequestStatus = "PENDING" | "OFFERED" | "DECLINED" | "CANCELLED" | "EXPIRED";
+
+export type CustomerLoanRequest = {
+  id: string;
+  agentName: string;
+  agentCode: string;
+  productCode: string;
+  productName: string;
+  principal: Money;
+  status: LoanRequestStatus;
+  requestedAt: string;
+  expiresAt: string;
+  loanId: string | null;
+};
+
+export type AgentLoanRequest = {
+  id: string;
+  borrower: string;
+  borrowerName: string | null;
+  /** International digits, e.g. 254700000102: the customer chose this agent and can be called. */
+  borrowerPhone: string | null;
+  productCode: string;
+  productName: string;
+  principal: Money;
+  /** The most the agent can offer right now (requested amount, capped by limits); null once closed. */
+  maxOffer: Money | null;
+  status: LoanRequestStatus;
+  requestedAt: string;
+  expiresAt: string;
+  loanId: string | null;
+};
