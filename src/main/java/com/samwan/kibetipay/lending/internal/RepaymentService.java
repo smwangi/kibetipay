@@ -125,7 +125,7 @@ class RepaymentService {
                 a.fee(), a.penalty(), closed);
 
         events.publishEvent(new RepaymentReceived(loanId, repaymentId, loan.borrowerId(), channel.name(),
-                amount.minor(), now));
+                amount.minor(), cur, now));
         if (closed) {
             events.publishEvent(new LoanRepaid(loanId, loan.borrowerId(), loan.agentId(), now));
         }

@@ -101,7 +101,7 @@ class LoanDailyJobs {
                 }
                 loan.markDefaulted();
                 events.publishEvent(new LoanDefaulted(loan.id(), loan.borrowerId(), loan.agentId(),
-                        loan.outstanding(), Instant.now(clock)));
+                        loan.outstanding(), loan.currency(), Instant.now(clock)));
             });
         }
 

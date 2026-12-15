@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchClient;
@@ -62,31 +63,48 @@ class DocumentWriter {
     }
 
     void scriptedUpsert(SearchIndices.Kind kind, String id, String script, Map<String, JsonData> params) {
+        scriptedUpsert(kind, id, script, params, List.of());
+    }
+
+    /**
+     * Same as {@link #scriptedUpsert(SearchIndices.Kind, String, String, Map)}, and returns the named
+     * fields of the document as stored after the script ran (empty if the cluster returned none).
+     */
+    Map<?, ?> scriptedUpsert(SearchIndices.Kind kind, String id, String script, Map<String, JsonData> params,
+                             List<String> returnFields) {
         try {
-            update(kind, id, script, params);
+            return update(kind, id, script, params, returnFields);
         } catch (OpenSearchException e) {
             if (!isMissingAlias(e)) {
                 throw e;
             }
             indices.ensure(kind);   // cluster was down at startup: create lazily, then retry once
-            update(kind, id, script, params);
+            return update(kind, id, script, params, returnFields);
         }
     }
 
-    private void update(SearchIndices.Kind kind, String id, String script, Map<String, JsonData> params) {
+    private Map<?, ?> update(SearchIndices.Kind kind, String id, String script, Map<String, JsonData> params,
+                             List<String> returnFields) {
         try {
-            client.update(u -> u
-                            .index(indices.alias(kind))
-                            .id(id)
-                            .requireAlias(true)
-                            .retryOnConflict(5)          // concurrent events for the same document
-                            .scriptedUpsert(true)
-                            .upsert(Map.of())
-                            .script(s -> s.inline(i -> i
-                                    .lang(l -> l.builtin(BuiltinScriptLanguage.Painless))
-                                    .source(script)
-                                    .params(params))),
+            var response = client.update(u -> {
+                        u.index(indices.alias(kind))
+                                .id(id)
+                                .requireAlias(true)
+                                .retryOnConflict(5)          // concurrent events for the same document
+                                .scriptedUpsert(true)
+                                .upsert(Map.of())
+                                .script(s -> s.inline(i -> i
+                                        .lang(l -> l.builtin(BuiltinScriptLanguage.Painless))
+                                        .source(script)
+                                        .params(params)));
+                        if (!returnFields.isEmpty()) {
+                            u.source(c -> c.filter(f -> f.includes(returnFields)));
+                        }
+                        return u;
+                    },
                     Map.class);
+            var get = response.get();
+            return get == null || get.source() == null ? Map.of() : get.source();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

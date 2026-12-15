@@ -33,9 +33,28 @@ public final class LendingEvents {
     public record LoanDeclined(UUID loanId, String borrowerId, String reasons, Instant at) {}
 
     public record RepaymentReceived(UUID loanId, UUID repaymentId, String borrowerId, String channel,
-                                    long amountMinor, Instant at) {}
+                                    long amountMinor, String currency, Instant at) {
+        public RepaymentReceived {
+            requireCurrency(currency);
+        }
+    }
 
     public record LoanRepaid(UUID loanId, String borrowerId, UUID agentId, Instant at) {}
 
-    public record LoanDefaulted(UUID loanId, String borrowerId, UUID agentId, long outstandingMinor, Instant at) {}
+    public record LoanDefaulted(UUID loanId, String borrowerId, UUID agentId, long outstandingMinor,
+                                String currency, Instant at) {
+        public LoanDefaulted {
+            requireCurrency(currency);
+        }
+    }
+
+    /**
+     * Presence only, not the currency registry: an event must still deserialize from the outbox
+     * after configuration changes.
+     */
+    private static void requireCurrency(String currency) {
+        if (currency == null || currency.isBlank()) {
+            throw new IllegalArgumentException("Event amount needs a currency");
+        }
+    }
 }
