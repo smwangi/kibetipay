@@ -1,36 +1,28 @@
 package com.samwan.kibetipay.transfer.internal.command;
 
-import com.samwan.kibetipay.shared.error.DomainException;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/** Human-in-the-loop: an analyst approves or declines a transfer that risk sent to review. */
+/**
+ * Human-in-the-loop: an analyst approves or declines a transfer that risk sent to review. The
+ * IN_REVIEW check runs under the transfer's row lock inside the processor, so a concurrent
+ * approve and decline cannot both win: the loser gets 409 {@code not_in_review}.
+ */
 @Service
 public class TransferReviewHandler {
 
-    private final TransferRepository transfers;
     private final TransferProcessor processor;
 
-    TransferReviewHandler(TransferRepository transfers, TransferProcessor processor) {
-        this.transfers = transfers;
+    TransferReviewHandler(TransferProcessor processor) {
         this.processor = processor;
     }
 
     public void approve(UUID transferId) {
-        requireInReview(transferId);
-        processor.settle(transferId, null);
+        processor.settle(transferId, null, Transfer.Status.IN_REVIEW);
     }
 
     public void decline(UUID transferId, String reason) {
-        requireInReview(transferId);
-        processor.reject(transferId, null, "declined_by_analyst: " + reason, TransferTelemetry.RejectionStage.REVIEW);
-    }
-
-    private void requireInReview(UUID transferId) {
-        var t = transfers.findById(transferId)
-                .orElseThrow(() -> new DomainException.NotFound("transfer_not_found", "No transfer " + transferId));
-        if (t.status() != Transfer.Status.IN_REVIEW) {
-            throw new DomainException.Conflict("not_in_review", "Transfer is " + t.status());
-        }
+        processor.reject(transferId, null, "declined_by_analyst: " + reason, TransferTelemetry.RejectionStage.REVIEW,
+                Transfer.Status.IN_REVIEW);
     }
 }
