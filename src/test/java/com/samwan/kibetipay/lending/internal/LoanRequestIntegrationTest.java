@@ -149,6 +149,40 @@ class LoanRequestIntegrationTest {
                 .isInstanceOfSatisfying(DomainException.RuleViolation.class, e -> assertThat(e.code()).isEqualTo("self_lending"));
     }
 
+    @Test
+    void preferredAgentIsListedFirstAndCanBeChangedOrRemoved() {
+        assertThat(requests.preferredAgent(borrower)).isEmpty();
+        assertThat(requests.agentsFor(borrower)).noneMatch(LoanRequests.AgentOption::preferred);
+
+        // Remembered while asking for a loan, in the same step.
+        var asked = requests.request(borrower, otherAgentId, "SOKO-28", kes(1_000_00), true);
+        assertThat(requests.preferredAgent(borrower)).hasValueSatisfying(a -> assertThat(a.id()).isEqualTo(otherAgentId));
+        assertThat(requests.agentsFor(borrower).getFirst()).satisfies(a -> {
+            assertThat(a.id()).isEqualTo(otherAgentId);
+            assertThat(a.preferred()).isTrue();
+        });
+        assertThat(requests.agentsFor(borrower)).filteredOn(LoanRequests.AgentOption::preferred).hasSize(1);
+        requests.cancel(borrower, asked.id());
+
+        // Not remembered unless asked; set directly; a lock it is not.
+        requests.request(borrower, agentId, "SOKO-28", kes(1_000_00), false);
+        assertThat(requests.preferredAgent(borrower).orElseThrow().id()).isEqualTo(otherAgentId);
+        assertThat(requests.setPreferredAgent(borrower, agentId).preferred()).isTrue();
+        assertThat(requests.preferredAgent(borrower).orElseThrow().id()).isEqualTo(agentId);
+
+        // A suspended agent stops being offered, as preferred or otherwise.
+        jdbc.sql("UPDATE agent SET status = 'SUSPENDED' WHERE id = :id").param("id", agentId).update();
+        assertThat(requests.preferredAgent(borrower)).isEmpty();
+        assertThatThrownBy(() -> requests.setPreferredAgent(borrower, agentId))
+                .isInstanceOfSatisfying(DomainException.RuleViolation.class, e -> assertThat(e.code()).isEqualTo("agent_unavailable"));
+        jdbc.sql("UPDATE agent SET status = 'ACTIVE' WHERE id = :id").param("id", agentId).update();
+
+        requests.clearPreferredAgent(borrower);
+        assertThat(requests.preferredAgent(borrower)).isEmpty();
+        assertThatThrownBy(() -> requests.setPreferredAgent(agentUser, agentId))
+                .isInstanceOfSatisfying(DomainException.RuleViolation.class, e -> assertThat(e.code()).isEqualTo("self_lending"));
+    }
+
     private String awaitNotification(String key) throws InterruptedException {
         Instant deadline = Instant.now().plus(Duration.ofSeconds(20));
         Optional<String> message = Optional.empty();

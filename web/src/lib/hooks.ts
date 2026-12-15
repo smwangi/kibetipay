@@ -174,4 +174,6 @@ export function usePersonLookup(text: string) {
 
 export const useLoanLimits = () => useApi<LoanLimits>("/loans/limits");
 export const useLoanAgents = () => useApi<AgentOption[]>("/loans/agents", { revalidateOnFocus: false });
+/** The customer's preferred agent; undefined when none is set (the API answers 204). */
+export const usePreferredAgent = () => useApi<AgentOption | undefined>("/loans/preferred-agent");
 export const useMyLoanRequests = () => useApi<CustomerLoanRequest[]>("/loans/requests");

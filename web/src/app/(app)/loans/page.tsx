@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { EligibilityRequests } from "@/components/eligibility-requests";
 import { MyLoanRequests } from "@/components/loan-requests";
+import { PreferredAgent } from "@/components/preferred-agent";
 import { Card, EmptyState, ErrorNote, Loading, PageHeader, StatusBadge } from "@/components/ui";
 import { formatAmount, formatDate, formatMoney, formatPercentBps } from "@/lib/format";
 import { useCurrency, useLoanProducts, useLoans } from "@/lib/hooks";
@@ -25,6 +26,7 @@ export default function LoansPage() {
       <div className="space-y-6">
         <EligibilityRequests />
         <MyLoanRequests />
+        <PreferredAgent />
         <Card>
           <h2 className="mb-2 font-semibold">Your loans</h2>
           {isLoading ? (

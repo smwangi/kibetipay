@@ -50,14 +50,22 @@ function RequestForm({ limits, limitMessage }: { limits: NonNullable<ReturnType<
   const { data: agents, isLoading: agentsLoading } = useLoanAgents();
   const { mutate } = useSWRConfig();
   const [code, setCode] = useState("");
-  const [agentId, setAgentId] = useState("");
+  const [picked, setPicked] = useState("");
+  const [remember, setRemember] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [sent, setSent] = useState<CustomerLoanRequest | null>(null);
 
   const limit = limits.find((l) => l.code === code) ?? limits[0];
   const product = products?.find((p) => p.code === limit?.code);
+  const preferred = agents?.find((a) => a.preferred);
+  // The preferred agent is filled in first; picking another one is always allowed.
+  const agentId = picked || preferred?.id || "";
   const agent = agents?.find((a) => a.id === agentId);
+  // Offer to remember the chosen agent unless it already is the preferred one. Ticked by default
+  // only when there's no preferred agent yet, so an existing choice is never replaced silently.
+  const canRemember = Boolean(agent && !agent.preferred);
+  const rememberAgent = canRemember && (remember ?? !preferred);
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -68,7 +76,7 @@ function RequestForm({ limits, limitMessage }: { limits: NonNullable<ReturnType<
     try {
       const created = await api<CustomerLoanRequest>("/loans/requests", {
         method: "POST",
-        body: { agentId: agent.id, productCode: limit.code, principal },
+        body: { agentId: agent.id, productCode: limit.code, principal, rememberAgent },
       });
       setSent(created);
       void mutate((k) => typeof k === "string" && (k.startsWith("/loans") || k.includes("/notifications")));
@@ -150,16 +158,29 @@ function RequestForm({ limits, limitMessage }: { limits: NonNullable<ReturnType<
             id="agent"
             required
             value={agentId}
-            onChange={(e) => setAgentId(e.target.value)}
+            onChange={(e) => setPicked(e.target.value)}
             disabled={agentsLoading}
             className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-base outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft"
           >
             <option value="" disabled>{agentsLoading ? "Loading agents…" : "Choose an agent"}</option>
-            {agents?.map((a) => <option key={a.id} value={a.id}>{a.name} · {a.region} ({a.code})</option>)}
+            {agents?.map((a) => (
+              <option key={a.id} value={a.id}>{a.name}{a.preferred ? " (your agent)" : ""} · {a.region} · {a.code}</option>
+            ))}
           </select>
           <p className="text-sm text-muted">
             The agent you choose can see how much you can borrow while your request is open, so they can make you an offer.
           </p>
+          {canRemember && (
+            <label className="flex items-center gap-2 pt-1 text-sm">
+              <input
+                type="checkbox"
+                checked={rememberAgent}
+                onChange={(e) => setRemember(e.target.checked)}
+                className="size-4 accent-brand"
+              />
+              {preferred ? `Make ${agent?.name} my agent instead of ${preferred.name}` : `Remember ${agent?.name} as my agent`}
+            </label>
+          )}
         </div>
 
         <ErrorNote error={error} />

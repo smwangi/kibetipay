@@ -338,7 +338,8 @@ export type CustomerMe = { userId: string; fullName: string | null; phone: strin
 /** What the signed-in customer can borrow now; `message` explains when they can't. */
 export type LoanLimits = { eligible: boolean; message: string | null; products: ProductLimit[] };
 
-export type AgentOption = { id: string; code: string; name: string; region: string };
+/** `preferred`: the customer's preferred agent, listed first. */
+export type AgentOption = { id: string; code: string; name: string; region: string; preferred: boolean };
 
 export type LoanRequestStatus = "PENDING" | "OFFERED" | "DECLINED" | "CANCELLED" | "EXPIRED";
 
