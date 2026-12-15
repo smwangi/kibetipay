@@ -76,6 +76,7 @@ class LoanIndexer {
     @ApplicationModuleListener
     @Retryable(maxRetries = 3, delay = 200, multiplier = 3)
     void on(LoanDisbursed e) {
+        warnIfCurrencyReplaced(e.loanId(), "LoanDisbursed", e.currency());
         writer.upsertWithStatus(Kind.LOANS, e.loanId().toString(), fields(
                 "loanId", e.loanId().toString(),
                 "borrowerId", e.borrowerId(),
@@ -97,24 +98,17 @@ class LoanIndexer {
     @ApplicationModuleListener
     @Retryable(maxRetries = 3, delay = 200, multiplier = 3)
     void on(RepaymentReceived e) {
-        var stored = writer.scriptedUpsert(Kind.LOANS, e.loanId().toString(), REPAYMENT_SCRIPT, Map.of(
+        var upserted = writer.scriptedUpsert(Kind.LOANS, e.loanId().toString(), REPAYMENT_SCRIPT, Map.of(
                 "loanId", JsonData.of(e.loanId().toString()),
                 "repaymentId", JsonData.of(e.repaymentId().toString()),
                 "borrowerId", JsonData.of(e.borrowerId()),
                 "amountMinor", JsonData.of(e.amountMinor()),
                 "currency", JsonData.of(e.currency()),
                 "at", JsonData.of(e.at().toEpochMilli())), List.of("currency"));
-        // The script keeps the first currency it sees. A different one means a lending bug, not a
-        // search problem: log it and keep going, since a retry would only fail the same way.
-        Object storedCurrency = stored.get("currency");
-        if (storedCurrency != null && !e.currency().equals(storedCurrency)) {
-            log.atWarn()
-                    .addKeyValue("event", "search.loan.currency_mismatch")
-                    .addKeyValue("loanId", e.loanId())
-                    .addKeyValue("storedCurrency", storedCurrency)
-                    .addKeyValue("eventCurrency", e.currency())
-                    .log("Repayment currency {} differs from indexed loan currency {} for loan {}",
-                            e.currency(), storedCurrency, e.loanId());
+        // The script keeps the currency already on the loan. Only warn when this delivery changed the
+        // document: a redelivered repayment is a no-op and was already reported the first time.
+        if (upserted.changed()) {
+            warnOnCurrencyMismatch(e.loanId(), "RepaymentReceived", upserted.fields().get("currency"), e.currency());
         }
     }
 
@@ -130,12 +124,41 @@ class LoanIndexer {
     @ApplicationModuleListener
     @Retryable(maxRetries = 3, delay = 200, multiplier = 3)
     void on(LoanDefaulted e) {
+        warnIfCurrencyReplaced(e.loanId(), "LoanDefaulted", e.currency());
         writer.upsertWithStatus(Kind.LOANS, e.loanId().toString(), fields(
                 "loanId", e.loanId().toString(),
                 "borrowerId", e.borrowerId(),
                 "agentId", str(e.agentId()),
                 "outstandingMinor", e.outstandingMinor(),
                 "currency", e.currency()), Status.DEFAULTED.name(), RANKS, e.at());
+    }
+
+    /**
+     * Disbursement and default events come from the loan itself, so their currency wins and overwrites
+     * whatever a repayment indexed first. Warn when that replaces a different currency: lending checks
+     * repayments against the loan's currency, so a difference means a lending bug, not a search problem.
+     *
+     * <p>Best effort: the read and the following write are not atomic, so a repayment for the same loan
+     * indexed in between could go unreported. That only costs a warning; the stored currency is right.
+     */
+    private void warnIfCurrencyReplaced(UUID loanId, String eventType, String eventCurrency) {
+        Object stored = writer.fetch(Kind.LOANS, loanId.toString(), List.of("currency")).get("currency");
+        warnOnCurrencyMismatch(loanId, eventType, stored, eventCurrency);
+    }
+
+    private static void warnOnCurrencyMismatch(UUID loanId, String eventType, Object storedCurrency,
+                                               String eventCurrency) {
+        if (storedCurrency == null || eventCurrency.equals(storedCurrency)) {
+            return;
+        }
+        log.atWarn()
+                .addKeyValue("event", "search.loan.currency_mismatch")
+                .addKeyValue("loanId", loanId)
+                .addKeyValue("eventType", eventType)
+                .addKeyValue("storedCurrency", storedCurrency)
+                .addKeyValue("eventCurrency", eventCurrency)
+                .log("{} currency {} differs from indexed loan currency {} for loan {}",
+                        eventType, eventCurrency, storedCurrency, loanId);
     }
 
     private static String str(UUID id) {

@@ -53,10 +53,10 @@ public record LoanDefaulted(UUID loanId, String borrowerId, UUID agentId, long o
                             String currency, Instant at) {}
 ```
 
-Both records reject a null or blank `currency` in a compact constructor. Use the same check as
-the other events if one exists. Otherwise use `Objects.requireNonNull` plus a blank check. Don't
-validate against `CurrencyRegistry` in the event: events must deserialize from the outbox even if
-configuration changed.
+Both records reject a null or blank `currency` in a compact constructor, with one
+`IllegalArgumentException` for both cases: it is one rule ("an amount needs a currency"), so it
+gets one exception type. Don't validate against `CurrencyRegistry` in the event: events must
+deserialize from the outbox even if configuration changed.
 
 ### 2. Producers (lending)
 
@@ -72,11 +72,20 @@ configuration changed.
 - **search**: `LoanIndexer`
   - `RepaymentReceived`: add `"currency"` to the script params. `REPAYMENT_SCRIPT` sets
     `ctx._source.currency` when it is null. If it is already set and differs, the script leaves it
-    unchanged and the listener logs a warning with `loanId` and both codes (no personal data).
+    unchanged and the listener logs a warning with `loanId`, the event type and both codes (no
+    personal data).
     The script runs inside OpenSearch, so Java can only see the stored currency if the update
-    returns it: `DocumentWriter` asks the update to return the document's `currency` field, and
-    `LoanIndexer` compares it with the event's.
-  - `LoanDefaulted`: add `"currency", e.currency()` to the upserted fields.
+    returns it: `DocumentWriter` asks the update to return the document's `currency` field and
+    the update result, and `LoanIndexer` compares the currency with the event's. It only warns
+    when the update changed the document, so a redelivered repayment (a no-op) is not reported
+    again.
+  - `LoanDisbursed` and `LoanDefaulted`: these come from the loan itself, so their currency wins
+    and overwrites what a repayment indexed first. `LoanDefaulted` adds `"currency", e.currency()`
+    to the upserted fields; `LoanDisbursed` already did. Before writing, `LoanIndexer` reads the
+    stored currency and logs the same warning if the event replaces a different one. The read and
+    write are not atomic, so a repayment indexed in between can go unreported. That only loses a
+    warning, never data. Recording the replaced currency inside the script would need a new field,
+    and the `loans-v1` mapping is `strict`, so that would mean a mapping change and a reindex.
   - The `loans-v1` mapping already has `currency` as a `keyword`, so no index version bump and no
     reindex is needed.
 
@@ -111,14 +120,18 @@ If any exist, let them complete on the old version first.
    that code. The listener is called directly, because the ledger only accepts the platform
    currency. `Money.of` accepts any ISO 4217 code, so no registry change is needed.
 3. Search, out of order: index `RepaymentReceived` before `LoanDisbursed`, and the loan document
-   has `currency` set and `repaidMinor` correct. After the disbursement event, `currency` is
-   unchanged.
+   has `currency` set and `repaidMinor` correct. After a disbursement in the same currency,
+   `currency` is unchanged.
+   Mismatches, in either order: a repayment in another currency keeps the loan's currency and logs
+   one warning even if redelivered; a disbursement in another currency replaces the stored currency
+   and logs a warning. Matching currencies log nothing.
 4. Search: `LoanDefaulted` sets `currency` and `outstandingMinor` on the loan document.
 5. `RepaymentConcurrencyIntegrationTest`, `LoanNotificationsIntegrationTest`,
    `SearchIntegrationTest` and `ModularityTests` pass. Update `SearchIntegrationTest.java:123` for
    the new constructor.
 6. `mvn -B -ntp verify` passes.
-7. No consumer of these two events reads `app.ledger.default-currency` to interpret their amounts.
+7. No consumer of these two events reads `app.ledger.default-currency` to interpret the amount of
+   a single loan or repayment. Totals across loans are out of scope: see "Follow-up".
 
 This change does not move money, so the money-moving test list in AGENTS.md does not apply.
 Existing repayment tests must still pass unchanged.
@@ -131,3 +144,17 @@ Existing repayment tests must still pass unchanged.
 2. **Search logs a currency mismatch and does not fail.** A mismatch would point to a bug in
    lending, not in search. Failing would only retry the same event and leave it stuck in the
    outbox.
+3. **The loan's own events decide its currency in search.** Repayments keep whatever currency is
+   already on the document; disbursement and default events overwrite it. Either way a mismatch is
+   logged.
+
+## Follow-up (separate spec)
+
+These still assume the platform currency and are left for a multi-currency spec:
+
+- `LoanSearch` status facets (`LoanSearch.java:113`) add principal and repaid amounts across all
+  loans and label the total with `app.ledger.default-currency`. Correct while there is one currency
+  per deployment. A fix splits each total by currency, which changes the search response.
+- Loan offer notifications (`LendingNotifications.java:108`) format the principal in the default
+  currency.
+- `lending_product` limits and `TransferProperties.maxAmountMinor` have no currency.

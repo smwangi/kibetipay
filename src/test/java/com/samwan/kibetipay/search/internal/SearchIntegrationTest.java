@@ -161,19 +161,56 @@ class SearchIntegrationTest {
 
     @Test
     @ExtendWith(OutputCaptureExtension.class)
-    void repaymentInAnotherCurrencyKeepsTheLoansCurrencyAndIsLogged(CapturedOutput output) throws IOException {
+    void repaymentInAnotherCurrencyKeepsTheLoansCurrencyAndIsLoggedOnce(CapturedOutput output) throws IOException {
         UUID loan = UUID.randomUUID();
         loanIndexer.on(new LoanDisbursed(loan, "carol", UUID.randomUUID(), 3_000_00, "KES", Instant.now()));
-        loanIndexer.on(new RepaymentReceived(loan, UUID.randomUUID(), "carol", "WALLET", 500_00, "USD", Instant.now()));
+        var repayment = new RepaymentReceived(loan, UUID.randomUUID(), "carol", "WALLET", 500_00, "USD", Instant.now());
+        loanIndexer.on(repayment);
+        loanIndexer.on(repayment);   // outbox redelivery: a no-op, so no second warning
         refresh();
 
         var view = onlyLoan("carol");
         assertThat(view.repaymentCount()).isEqualTo(1);
         assertThat(view.repaid()).isEqualTo("KES 500.00");
-        assertThat(output).contains("Repayment currency USD differs from indexed loan currency KES for loan " + loan);
+        String warning = "RepaymentReceived currency USD differs from indexed loan currency KES for loan " + loan;
+        assertThat(occurrences(output.getAll(), warning)).isEqualTo(1);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void disbursementInAnotherCurrencyWinsAndIsLogged(CapturedOutput output) throws IOException {
+        UUID loan = UUID.randomUUID();
+        loanIndexer.on(new RepaymentReceived(loan, UUID.randomUUID(), "dan", "WALLET", 500_00, "USD", Instant.now()));
+        loanIndexer.on(new LoanDisbursed(loan, "dan", UUID.randomUUID(), 3_000_00, "KES",
+                Instant.now().minusSeconds(3600)));
+        refresh();
+
+        var view = onlyLoan("dan");
+        assertThat(view.principal()).isEqualTo("KES 3000.00");
+        assertThat(view.repaid()).isEqualTo("KES 500.00");
+        assertThat(output).contains("LoanDisbursed currency KES differs from indexed loan currency USD for loan " + loan);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void matchingCurrenciesInAnyOrderAreNotLogged(CapturedOutput output) throws IOException {
+        UUID loan = UUID.randomUUID();
+        loanIndexer.on(new RepaymentReceived(loan, UUID.randomUUID(), "erin", "WALLET", 500_00, "KES", Instant.now()));
+        loanIndexer.on(new LoanDisbursed(loan, "erin", UUID.randomUUID(), 3_000_00, "KES", Instant.now()));
+        loanIndexer.on(new LoanDefaulted(loan, "erin", UUID.randomUUID(), 2_500_00, "KES", Instant.now()));
+
+        assertThat(output).doesNotContain("differs from indexed loan currency");
     }
 
     // ---------------------------------------------------------------- helpers
+
+    private static int occurrences(String text, String needle) {
+        int count = 0;
+        for (int at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length())) {
+            count++;
+        }
+        return count;
+    }
 
     private LoanSearch.LoanView onlyLoan(String borrower) {
         var hits = loanSearch.search(new LoanSearch.Criteria(null, null, null, borrower, new Paging(0, 10))).hits();

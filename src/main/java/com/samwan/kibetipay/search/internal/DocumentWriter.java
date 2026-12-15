@@ -10,6 +10,7 @@ import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.BuiltinScriptLanguage;
 import org.opensearch.client.opensearch._types.OpenSearchException;
+import org.opensearch.client.opensearch._types.Result;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Component;
 
@@ -66,12 +67,20 @@ class DocumentWriter {
         scriptedUpsert(kind, id, script, params, List.of());
     }
 
+    /** What a scripted upsert did, plus the requested fields of the document as stored afterwards. */
+    record Upserted(Result result, Map<?, ?> fields) {
+        /** False when the script turned the write into a no-op, e.g. a redelivered event. */
+        boolean changed() {
+            return result != Result.NoOp;
+        }
+    }
+
     /**
-     * Same as {@link #scriptedUpsert(SearchIndices.Kind, String, String, Map)}, and returns the named
-     * fields of the document as stored after the script ran (empty if the cluster returned none).
+     * Same as {@link #scriptedUpsert(SearchIndices.Kind, String, String, Map)}, and also reports what the
+     * write did and returns the named fields as stored after the script ran (empty if none came back).
      */
-    Map<?, ?> scriptedUpsert(SearchIndices.Kind kind, String id, String script, Map<String, JsonData> params,
-                             List<String> returnFields) {
+    Upserted scriptedUpsert(SearchIndices.Kind kind, String id, String script, Map<String, JsonData> params,
+                            List<String> returnFields) {
         try {
             return update(kind, id, script, params, returnFields);
         } catch (OpenSearchException e) {
@@ -83,8 +92,23 @@ class DocumentWriter {
         }
     }
 
-    private Map<?, ?> update(SearchIndices.Kind kind, String id, String script, Map<String, JsonData> params,
-                             List<String> returnFields) {
+    /** The named fields of a stored document; empty if the document or the index does not exist yet. */
+    Map<?, ?> fetch(SearchIndices.Kind kind, String id, List<String> fields) {
+        try {
+            var response = client.get(g -> g.index(indices.alias(kind)).id(id).sourceIncludes(fields), Map.class);
+            return response.found() && response.source() != null ? response.source() : Map.of();
+        } catch (OpenSearchException e) {
+            if (isMissingAlias(e)) {
+                return Map.of();
+            }
+            throw e;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private Upserted update(SearchIndices.Kind kind, String id, String script, Map<String, JsonData> params,
+                            List<String> returnFields) {
         try {
             var response = client.update(u -> {
                         u.index(indices.alias(kind))
@@ -104,7 +128,7 @@ class DocumentWriter {
                     },
                     Map.class);
             var get = response.get();
-            return get == null || get.source() == null ? Map.of() : get.source();
+            return new Upserted(response.result(), get == null || get.source() == null ? Map.of() : get.source());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
