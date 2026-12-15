@@ -24,7 +24,7 @@ Integration tests use Testcontainers and need Docker running.
 - `ModularityTests` enforces module boundaries and fails the build on violations.
 - A module uses another only through its public interface or events.
 - A module never reads or writes another module's tables.
-- The payment-provider simulator is a separate Spring Boot app, used to test failures and idempotency.
+- The payment-provider simulator runs inside the main app, not as a separate service. `SimulatedMobileMoneyGateway` implements the `MobileMoneyGateway` port and is registered as a `@Fallback` bean in `MobileMoneyConfig`, so it is used whenever no real provider adapter is configured (none exists yet). In the `dev` profile, `POST /api/admin/mobile-money/simulator/collections/{id}/result` plays the provider's callback, to test success, failure and replays.
 - DDD/CQRS: pragmatic, per module, not framework-wide. Follow the style of the module you're in:
   - Rich JPA aggregates with state guards only where invariants need them: `wallet` (WalletAccount, Journal, LedgerEntry), `transfer` (Transfer), `lending` (Loan, Installment), `risk` (RiskAssessment). Writes go through the aggregate; it enforces state transitions and no-overdraft.
   - Light CQRS: the write side uses JPA aggregates and pessimistic locks; the read side uses plain SQL (`JdbcClient`) returning records. `transfer` splits this into `internal/command` and `internal/query` packages; `wallet` and `lending` do it inside the module without separate packages.
