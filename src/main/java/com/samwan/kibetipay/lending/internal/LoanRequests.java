@@ -92,7 +92,20 @@ class LoanRequests {
 
     /** The customer's preferred agent, if set and still active. */
     Optional<AgentOption> preferredAgent(String borrowerId) {
-        return agentsFor(borrowerId).stream().filter(AgentOption::preferred).findFirst();
+        UUID preferred = preferredAgentId(borrowerId);
+        if (preferred == null) {
+            return Optional.empty();
+        }
+        AgentView agent;
+        try {
+            agent = agents.get(preferred);
+        } catch (DomainException.NotFound missing) {
+            return Optional.empty();
+        }
+        if (!agent.isActive() || agent.userId().equals(borrowerId)) {
+            return Optional.empty();
+        }
+        return Optional.of(new AgentOption(agent.id(), agent.code(), agent.displayName(), agent.region(), true));
     }
 
     AgentOption setPreferredAgent(String borrowerId, UUID agentId) {
