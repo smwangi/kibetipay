@@ -8,6 +8,7 @@ import com.samwan.kibetipay.transfer.TransferEvents.TransferCompleted;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferHeldForReview;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferRejected;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferRequested;
+import com.samwan.kibetipay.transfer.TransferStatus;
 import com.samwan.kibetipay.transfer.internal.command.TransferTelemetry.RejectionStage;
 import com.samwan.kibetipay.wallet.WalletApi;
 import com.samwan.kibetipay.wallet.WalletApi.Posting;
@@ -81,7 +82,7 @@ class TransferProcessor {
 
     void process(UUID transferId) {
         var transfer = transfers.findById(transferId).orElseThrow();
-        if (transfer.status() != Transfer.Status.PENDING_RISK) {
+        if (transfer.status() != TransferStatus.PENDING_RISK) {
             log.debug("Transfer {} already {}; nothing to do", transferId, transfer.status());
             return;
         }
@@ -93,9 +94,9 @@ class TransferProcessor {
         switch (decision.outcome()) {
             case REJECT -> reject(transferId, decision.score(),
                     "risk_rejected: " + String.join(", ", decision.reasons()), RejectionStage.RISK,
-                    Transfer.Status.PENDING_RISK);
+                    TransferStatus.PENDING_RISK);
             case REVIEW -> holdForReview(transferId, decision.score());
-            case APPROVE -> settle(transferId, decision.score(), Transfer.Status.PENDING_RISK);
+            case APPROVE -> settle(transferId, decision.score(), TransferStatus.PENDING_RISK);
         }
     }
 
@@ -103,7 +104,7 @@ class TransferProcessor {
      * Posts the money and completes the transfer in one transaction, under the transfer's row lock.
      * {@code expected} is PENDING_RISK on the automatic path and IN_REVIEW when an analyst approves.
      */
-    void settle(UUID transferId, Integer score, Transfer.Status expected) {
+    void settle(UUID transferId, Integer score, TransferStatus expected) {
         record Settled(Transfer transfer, UUID journalId) {}
         Settled settled;
         try {
@@ -133,7 +134,7 @@ class TransferProcessor {
         }
     }
 
-    void reject(UUID transferId, Integer score, String reason, RejectionStage stage, Transfer.Status expected) {
+    void reject(UUID transferId, Integer score, String reason, RejectionStage stage, TransferStatus expected) {
         Transfer rejected = tx.execute(s -> lockExpecting(transferId, expected).map(t -> {
             t.reject(score, reason);
             events.publishEvent(new TransferRejected(t.id(), t.initiatorId(), reason, Instant.now()));
@@ -145,7 +146,7 @@ class TransferProcessor {
     }
 
     private void holdForReview(UUID transferId, int score) {
-        Transfer held = tx.execute(s -> lockExpecting(transferId, Transfer.Status.PENDING_RISK).map(t -> {
+        Transfer held = tx.execute(s -> lockExpecting(transferId, TransferStatus.PENDING_RISK).map(t -> {
             t.holdForReview(score);
             events.publishEvent(new TransferHeldForReview(t.id(), t.initiatorId(), score, Instant.now()));
             return t;
@@ -155,7 +156,7 @@ class TransferProcessor {
         }
     }
 
-    private void fail(UUID transferId, String reason, Transfer.Status expected) {
+    private void fail(UUID transferId, String reason, TransferStatus expected) {
         Boolean changed = tx.execute(s -> lockExpecting(transferId, expected).map(t -> {
             t.fail(reason);
             return true;
@@ -170,13 +171,13 @@ class TransferProcessor {
      * path a different status means someone else decided first: 409. On the automatic path it means
      * another delivery of the same event already decided: nothing to do.
      */
-    private Optional<Transfer> lockExpecting(UUID transferId, Transfer.Status expected) {
+    private Optional<Transfer> lockExpecting(UUID transferId, TransferStatus expected) {
         var t = transfers.findForUpdate(transferId)
                 .orElseThrow(() -> new DomainException.NotFound("transfer_not_found", "No transfer " + transferId));
         if (t.status() == expected) {
             return Optional.of(t);
         }
-        if (expected == Transfer.Status.IN_REVIEW) {
+        if (expected == TransferStatus.IN_REVIEW) {
             throw new DomainException.Conflict("not_in_review", "Transfer is " + t.status());
         }
         log.debug("Transfer {} already {}; nothing to do", transferId, t.status());

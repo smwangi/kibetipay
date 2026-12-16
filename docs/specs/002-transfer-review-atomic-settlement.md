@@ -66,7 +66,7 @@ Optional<Transfer> findForUpdate(@Param("id") UUID id);
 
 ### 2. Settle in one transaction
 
-`TransferProcessor.settle(UUID transferId, Integer score, Transfer.Status expected)` runs in one
+`TransferProcessor.settle(UUID transferId, Integer score, TransferStatus expected)` runs in one
 `TransactionTemplate` call:
 
 1. `findForUpdate(transferId)`. If there is no such transfer, throw

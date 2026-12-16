@@ -1,5 +1,6 @@
 package com.samwan.kibetipay.transfer.internal.command;
 
+import com.samwan.kibetipay.transfer.TransferStatus;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -18,11 +19,11 @@ public class TransferReviewHandler {
     }
 
     public void approve(UUID transferId) {
-        processor.settle(transferId, null, Transfer.Status.IN_REVIEW);
+        processor.settle(transferId, null, TransferStatus.IN_REVIEW);
     }
 
     public void decline(UUID transferId, String reason) {
         processor.reject(transferId, null, "declined_by_analyst: " + reason, TransferTelemetry.RejectionStage.REVIEW,
-                Transfer.Status.IN_REVIEW);
+                TransferStatus.IN_REVIEW);
     }
 }

@@ -27,7 +27,7 @@ public interface TransferQueries {
      * customer, use {@link CustomerTransferView#of} instead.
      */
     record TransferView(UUID id, String txnRef, String initiatorId, String recipientId, String amount, String currency,
-                        String note, String status, Integer riskScore, String failureReason,
+                        String note, TransferStatus status, Integer riskScore, String failureReason,
                         Instant createdAt, Instant updatedAt) {}
 
     /**
@@ -36,7 +36,7 @@ public interface TransferQueries {
      * outcome in plain language instead.
      */
     record CustomerTransferView(UUID id, String txnRef, String initiatorId, String recipientId, String amount,
-                                String currency, String note, String status, String statusMessage,
+                                String currency, String note, TransferStatus status, String statusMessage,
                                 Instant createdAt, Instant updatedAt) {
 
         public static CustomerTransferView of(TransferView t) {
@@ -48,20 +48,20 @@ public interface TransferQueries {
 
     /**
      * Plain-language explanation of a transfer's status, safe to show the customer. {@code null}
-     * for a completed transfer. {@code failureReason} is only used to pick between fixed messages;
-     * its text is never passed through.
+     * for a completed transfer, which needs no explanation. {@code failureReason} is only used to
+     * pick between fixed messages; its text is never passed through.
+     *
+     * <p>The switch has no {@code default}, so a new {@link TransferStatus} does not compile until
+     * it has a message here. A null status throws: every stored transfer has one.
      */
-    static String customerMessage(String status, String failureReason) {
-        if (status == null) {
-            return null;
-        }
+    static String customerMessage(TransferStatus status, String failureReason) {
         return switch (status) {
-            case "PENDING_RISK" -> "We're processing this transfer.";
-            case "IN_REVIEW" -> "We're running an extra check on this transfer. The money has not left your wallet yet.";
-            case "REJECTED" -> "This transfer was declined after a security check. No money left your wallet. "
+            case PENDING_RISK -> "We're processing this transfer.";
+            case IN_REVIEW -> "We're running an extra check on this transfer. The money has not left your wallet yet.";
+            case REJECTED -> "This transfer was declined after a security check. No money left your wallet. "
                     + "If you think this is a mistake, contact support and quote the reference.";
-            case "FAILED" -> failedMessage(failureReason);
-            default -> null;
+            case FAILED -> failedMessage(failureReason);
+            case COMPLETED -> null;
         };
     }
 

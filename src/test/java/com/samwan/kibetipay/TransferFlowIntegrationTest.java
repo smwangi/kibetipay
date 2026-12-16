@@ -92,7 +92,7 @@ class TransferFlowIntegrationTest {
         Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
         String status = null;
         while (Instant.now().isBefore(deadline)) {
-            status = queries.byId(id, viewer).map(TransferQueries.TransferView::status).orElse(null);
+            status = queries.byId(id, viewer).map(v -> v.status().name()).orElse(null);
             if (expected.equals(status)) {
                 return;
             }

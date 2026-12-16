@@ -6,6 +6,7 @@ import com.samwan.kibetipay.search.internal.SearchPage.Hit;
 import com.samwan.kibetipay.search.internal.SearchPage.Paging;
 import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.transfer.TransferQueries;
+import com.samwan.kibetipay.transfer.TransferStatus;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
@@ -24,6 +25,8 @@ import org.opensearch.client.opensearch._types.aggregations.CalendarInterval;
 import org.opensearch.client.opensearch._types.aggregations.StatsAggregate;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch.core.SearchResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Service;
@@ -62,6 +65,8 @@ class TransferSearch {
     record DayCount(String day, long count) {}
 
     record AmountStats(long count, String min, String max, String avg, String sum) {}
+
+    private static final Logger log = LoggerFactory.getLogger(TransferSearch.class);
 
     private final OpenSearchClient client;
     private final SearchIndices indices;
@@ -207,9 +212,33 @@ class TransferSearch {
     /** No risk score, and the reason replaced by the same plain-language message the transfer API gives. */
     private TransferView customerView(TransferDoc d) {
         var full = view(d);
-        String status = "HELD_FOR_REVIEW".equals(d.status()) ? "IN_REVIEW" : d.status();
+        TransferStatus status = toTransferStatus(d);
+        String message = status == null ? null : TransferQueries.customerMessage(status, d.reason());
         return new TransferView(full.transferId(), full.initiatorId(), full.recipientId(), full.amount(), full.note(),
-                null, full.status(), TransferQueries.customerMessage(status, d.reason()), full.updatedAt());
+                null, full.status(), message, full.updatedAt());
+    }
+
+    /**
+     * Maps the index's status vocabulary to the transfer module's. Lenient on purpose: the index is
+     * an eventually consistent projection, so one malformed document should cost its hit the status
+     * message, not fail the whole result page. The transactional read path stays strict.
+     */
+    static TransferStatus toTransferStatus(TransferDoc d) {
+        String indexed = d.status();
+        if (indexed == null) {
+            log.warn("Indexed transfer {} has no status; returning it without a status message", d.transferId());
+            return null;
+        }
+        return switch (indexed) {
+            case "HELD_FOR_REVIEW" -> TransferStatus.IN_REVIEW;
+            case "COMPLETED" -> TransferStatus.COMPLETED;
+            case "REJECTED" -> TransferStatus.REJECTED;
+            default -> {
+                log.warn("Indexed transfer {} has unknown status {}; returning it without a status message",
+                        d.transferId(), indexed);
+                yield null;
+            }
+        };
     }
 
     private TransferView view(TransferDoc d) {
