@@ -154,3 +154,23 @@ clients behave according to the documented compatibility contract.
 
 **Acceptance:** the test suite demonstrates these invariants and the deployment documents which
 currencies, providers and FX operations are enabled. Unsupported operations fail explicitly.
+
+## Other work
+
+Not part of the multi-currency sequence above.
+
+### Search index: unindexed pending transfers and its own status names
+
+**Found in:** PR #55 (`TransferStatus` enum). Failed transfers left as `HELD_FOR_REVIEW` in the
+index are fixed by PR #57 (`TransferFailed` event); what remains is below.
+
+- `PENDING_RISK` transfers are not indexed: `TransferRequested` is internal and carries only the
+  id. Decide whether search should show transfers still awaiting the risk check, and document
+  the decision.
+- `TransferIndexer` keeps a private status enum (`HELD_FOR_REVIEW`, `COMPLETED`, `REJECTED`,
+  `FAILED`) that differs from `TransferStatus`, and `TransferSearch.toTransferStatus` translates
+  between them. Consider indexing `TransferStatus` names directly; that needs a new index version
+  (`transfers-v2`) and a rebuild.
+
+**Acceptance:** the indexed status set is a documented subset of `TransferStatus`; a status added
+to `TransferStatus` cannot be silently missing from the index mapping.
