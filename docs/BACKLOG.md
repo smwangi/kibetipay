@@ -154,3 +154,26 @@ clients behave according to the documented compatibility contract.
 
 **Acceptance:** the test suite demonstrates these invariants and the deployment documents which
 currencies, providers and FX operations are enabled. Unsupported operations fail explicitly.
+
+## Other work
+
+Not part of the multi-currency sequence above.
+
+### Search index misses failed transfers and keeps its own status names
+
+**Found in:** PR #55 (`TransferStatus` enum).
+
+- `TransferIndexer` indexes only `TransferHeldForReview`, `TransferCompleted` and
+  `TransferRejected`. `TransferProcessor.fail` publishes no event, so a transfer that was held
+  for review and then failed on approve (for example, insufficient funds) stays
+  `HELD_FOR_REVIEW` in the index permanently, and search shows it as still under review.
+- Transfers that fail before review are never indexed, and `PENDING_RISK` transfers are not
+  indexed either. Decide whether search should show them and document the decision.
+- `TransferIndexer` keeps a private status enum (`HELD_FOR_REVIEW`, `COMPLETED`, `REJECTED`)
+  that differs from `TransferStatus`, and `TransferSearch.toTransferStatus` translates between
+  them. Consider indexing `TransferStatus` names directly; that needs a new index version
+  (`transfers-v2`) and a rebuild.
+
+**Acceptance:** a held transfer that later fails shows as failed in search; the indexed status
+set is a documented subset of `TransferStatus`; a status added to `TransferStatus` cannot be
+silently missing from the index mapping.
