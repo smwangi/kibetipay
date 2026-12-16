@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.samwan.kibetipay.shared.error.DomainException;
 import com.samwan.kibetipay.shared.money.Money;
+import com.samwan.kibetipay.transfer.TransferStatus;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -18,7 +19,7 @@ class TransferStateMachineTest {
     void approvedPathCompletes() {
         var t = newTransfer();
         t.complete(UUID.randomUUID(), 10);
-        assertThat(t.status()).isEqualTo(Transfer.Status.COMPLETED);
+        assertThat(t.status()).isEqualTo(TransferStatus.COMPLETED);
         assertThat(t.riskScore()).isEqualTo(10);
     }
 
@@ -27,7 +28,7 @@ class TransferStateMachineTest {
         var t = newTransfer();
         t.holdForReview(55);
         t.complete(UUID.randomUUID(), null);
-        assertThat(t.status()).isEqualTo(Transfer.Status.COMPLETED);
+        assertThat(t.status()).isEqualTo(TransferStatus.COMPLETED);
         assertThat(t.riskScore()).isEqualTo(55);
     }
 

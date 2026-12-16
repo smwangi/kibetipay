@@ -75,7 +75,7 @@ class TransferConcurrencyIntegrationTest {
         var deadline = Instant.now().plus(Duration.ofSeconds(20));
         String status = null;
         while (Instant.now().isBefore(deadline)) {
-            status = queries.byId(transferId, owner).map(TransferQueries.TransferView::status).orElse(null);
+            status = queries.byId(transferId, owner).map(v -> v.status().name()).orElse(null);
             if (expected.equals(status)) {
                 return;
             }

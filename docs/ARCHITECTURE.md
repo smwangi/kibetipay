@@ -78,19 +78,32 @@ sequenceDiagram
     O->>P: after commit (virtual thread)
     P->>R: assess (idempotent per transfer)
     alt APPROVE
-        P->>W: post(reference="transfer:{id}") (idempotent)
-        P->>T: tx: COMPLETED + TransferCompleted
+        P->>T: tx: lock transfer row (expects PENDING_RISK)
+        P->>W: same tx: post(reference="transfer:{id}")
+        P->>T: same tx: COMPLETED + TransferCompleted
     else REVIEW
-        P->>T: IN_REVIEW (analyst approves/declines later)
+        P->>T: tx, locked: IN_REVIEW (analyst approves/declines later)
     else REJECT
-        P->>T: REJECTED
+        P->>T: tx, locked: REJECTED
     end
 ```
 
-Why it survives crashes: each step is a local transaction and idempotent. If the JVM dies between
-the ledger posting and the status update, the event publication stays incomplete, Spring Modulith
-republishes it on restart, risk returns its stored decision, the ledger sees the reference already
-exists and returns the original receipt, and the transfer is marked COMPLETED. No 2PC needed.
+**Settlement is one transaction.** The ledger posting and the move to COMPLETED commit together,
+under a row lock on the transfer: the wallet module joins the transfer's transaction. Every status
+decision (settle, reject, fail, hold for review) takes the same lock and checks the status it
+expects, so an analyst's approve and decline cannot both win, and a transfer is never REJECTED or
+FAILED with its money moved. Locks are always taken in the same order: transfer row, then the
+ledger's reference lock, then wallet rows (by id), so this adds no deadlock.
+
+An analyst's approve runs the same settlement with IN_REVIEW expected. The loser of a race, or a
+second approve, gets 409 `not_in_review`. If the ledger refuses the posting (insufficient funds,
+frozen wallet), the transaction rolls back and the transfer is marked FAILED in a new one.
+
+Why it survives crashes: a crash during settlement rolls back the posting and the status change
+together, so nothing half-done is committed. On the automatic path the event publication stays
+incomplete, Spring Modulith republishes it on restart, risk returns its stored decision and
+settlement runs again. On the review path the transfer is still IN_REVIEW and the analyst retries.
+Risk scoring (which may call a model) runs before settlement, outside any transaction. No 2PC needed.
 
 ## 4. Ledger design (the part interviewers poke at)
 - Amounts are `long` minor units + ISO currency. Never `double`.

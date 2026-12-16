@@ -5,7 +5,7 @@ This module accepts wallet-to-wallet transfers, evaluates risk asynchronously an
 ## Flow
 
 1. `POST /api/transfers` validates the recipient, amount, transfer limit and required `Idempotency-Key`. The command saves a `PENDING_RISK` transfer and publishes `TransferRequested` in the same transaction. The response is `202 Accepted` with a location to poll.
-2. The asynchronous processor calls `RiskApi`. APPROVE posts the wallet journal using a transfer-specific reference, REVIEW holds the transfer, and REJECT records the rejection.
+2. The asynchronous processor calls `RiskApi`. APPROVE settles the transfer: it posts the wallet journal (transfer-specific reference) and marks the transfer COMPLETED in one transaction, under a row lock on the transfer. REVIEW holds the transfer, and REJECT records the rejection. Every status change takes the same lock, so an analyst's approve and decline cannot both win; see [architecture §3](../../../../../../../docs/ARCHITECTURE.md#3-the-transfer-saga).
 3. A successful settlement emits `TransferCompleted`, consumed by anomaly, insights and search. Held and rejected events feed search. Modulith's publication registry records listener delivery and can republish incomplete work on restart.
 
 Retries with the same key and request return the same transfer; changing request details under the same key is rejected. Wallet journal idempotency protects the monetary posting on replay. `app.transfer.max-amount-minor` defaults to 10,000,000 minor units.

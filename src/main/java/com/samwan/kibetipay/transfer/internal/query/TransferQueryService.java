@@ -4,6 +4,7 @@ import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.shared.paging.Cursor;
 import com.samwan.kibetipay.shared.paging.Page;
 import com.samwan.kibetipay.transfer.TransferQueries;
+import com.samwan.kibetipay.transfer.TransferStatus;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -112,7 +113,7 @@ class TransferQueryService implements TransferQueries {
                 amount.toMajor().toPlainString(),
                 amount.currencyCode(),
                 rs.getString("note"),
-                rs.getString("status"),
+                TransferStatus.valueOf(rs.getString("status")),
                 (Integer) rs.getObject("risk_score"),
                 rs.getString("failure_reason"),
                 rs.getTimestamp("created_at").toInstant(),

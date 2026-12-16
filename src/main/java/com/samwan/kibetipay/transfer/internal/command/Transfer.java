@@ -5,6 +5,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import com.samwan.kibetipay.shared.error.DomainException;
 import com.samwan.kibetipay.shared.money.Money;
+import com.samwan.kibetipay.transfer.TransferStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -33,15 +34,7 @@ import java.util.UUID;
 @Table(name = "transfer")
 public class Transfer {
 
-    public enum Status {
-        PENDING_RISK,
-        IN_REVIEW,
-        COMPLETED,
-        REJECTED,
-        FAILED
-    }
-
-    private static final Set<Status> CAN_COMPLETE = EnumSet.of(Status.PENDING_RISK, Status.IN_REVIEW);
+    private static final Set<TransferStatus> CAN_COMPLETE = EnumSet.of(TransferStatus.PENDING_RISK, TransferStatus.IN_REVIEW);
 
     @Id
     private UUID id;
@@ -61,7 +54,7 @@ public class Transfer {
     private String note;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private Status status;
+    private TransferStatus status;
     @Column(name = "idempotency_key", nullable = false, updatable = false)
     private String idempotencyKey;
     @Column(name = "risk_score")
@@ -91,15 +84,15 @@ public class Transfer {
         t.currency = amount.currencyCode();
         t.note = note;
         t.idempotencyKey = idempotencyKey;
-        t.status = Status.PENDING_RISK;
+        t.status = TransferStatus.PENDING_RISK;
         t.createdAt = t.updatedAt = Instant.now();
         return t;
     }
 
     void holdForReview(int score) {
-        require(EnumSet.of(Status.PENDING_RISK));
+        require(EnumSet.of(TransferStatus.PENDING_RISK));
         riskScore = score;
-        moveTo(Status.IN_REVIEW);
+        moveTo(TransferStatus.IN_REVIEW);
     }
 
     void complete(UUID journalId, Integer score) {
@@ -108,7 +101,7 @@ public class Transfer {
             riskScore = score;
         }
         this.journalId = journalId;
-        moveTo(Status.COMPLETED);
+        moveTo(TransferStatus.COMPLETED);
     }
 
     void reject(Integer score, String reason) {
@@ -117,27 +110,27 @@ public class Transfer {
             riskScore = score;
         }
         failureReason = reason;
-        moveTo(Status.REJECTED);
+        moveTo(TransferStatus.REJECTED);
     }
 
     void fail(String reason) {
         require(CAN_COMPLETE);
         failureReason = reason;
-        moveTo(Status.FAILED);
+        moveTo(TransferStatus.FAILED);
     }
 
     boolean isTerminal() {
-        return status == Status.COMPLETED || status == Status.REJECTED || status == Status.FAILED;
+        return status == TransferStatus.COMPLETED || status == TransferStatus.REJECTED || status == TransferStatus.FAILED;
     }
 
-    private void require(Set<Status> allowed) {
+    private void require(Set<TransferStatus> allowed) {
         if (!allowed.contains(status)) {
             throw new DomainException.Conflict("invalid_transfer_state",
                     "Transfer " + id + " is " + status + ", expected one of " + allowed);
         }
     }
 
-    private void moveTo(Status next) {
+    private void moveTo(TransferStatus next) {
         status = next;
         updatedAt = Instant.now();
     }
@@ -148,7 +141,7 @@ public class Transfer {
     public String recipientId() { return recipientId; }
     public Money amount() { return Money.of(amountMinor, currency); }
     public String note() { return note; }
-    public Status status() { return status; }
+    public TransferStatus status() { return status; }
     public Integer riskScore() { return riskScore; }
     public Instant createdAt() { return createdAt; }
 }

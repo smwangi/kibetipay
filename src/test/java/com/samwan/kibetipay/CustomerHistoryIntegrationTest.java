@@ -6,6 +6,7 @@ import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.shared.paging.Page;
 import com.samwan.kibetipay.shared.time.TimeConfig;
 import com.samwan.kibetipay.transfer.TransferQueries;
+import com.samwan.kibetipay.transfer.TransferStatus;
 import com.samwan.kibetipay.transfer.TransferQueries.TransferView;
 import com.samwan.kibetipay.transfer.internal.command.TransferCommandHandler;
 import com.samwan.kibetipay.transfer.internal.command.TransferCommandHandler.InitiateTransfer;
@@ -80,7 +81,7 @@ class CustomerHistoryIntegrationTest {
 
         // Statement: every completed transfer names bob; the deposit names nobody.
         long completed = ids.stream().map(id -> queries.byId(id, alice).orElseThrow())
-                .filter(t -> "COMPLETED".equals(t.status())).count();
+                .filter(t -> t.status() == TransferStatus.COMPLETED).count();
         assertThat(completed).as("at least the first low-risk transfer settles").isPositive();
         List<StatementLine> lines = wallets.statement(alice, "KES", new Page.Query(null, null, null, 50)).items();
         assertThat(lines).hasSize((int) completed + 1);
@@ -113,7 +114,7 @@ class CustomerHistoryIntegrationTest {
         Instant deadline = Instant.now().plus(Duration.ofSeconds(15));
         String status = null;
         while (Instant.now().isBefore(deadline)) {
-            status = queries.byId(id, viewer).map(TransferView::status).orElse(null);
+            status = queries.byId(id, viewer).map(v -> v.status().name()).orElse(null);
             if (status != null && !"PENDING_RISK".equals(status)) {
                 return;
             }

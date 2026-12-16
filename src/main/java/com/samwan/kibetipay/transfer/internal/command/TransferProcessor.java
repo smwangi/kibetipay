@@ -8,11 +8,13 @@ import com.samwan.kibetipay.transfer.TransferEvents.TransferCompleted;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferHeldForReview;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferRejected;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferRequested;
+import com.samwan.kibetipay.transfer.TransferStatus;
 import com.samwan.kibetipay.transfer.internal.command.TransferTelemetry.RejectionStage;
 import com.samwan.kibetipay.wallet.WalletApi;
 import com.samwan.kibetipay.wallet.WalletApi.Posting;
 import io.micrometer.observation.annotation.Observed;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,16 +25,18 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Orchestrates the transfer saga: risk ─▶ ledger posting ─▶ final state.
+ * Orchestrates the transfer saga: risk ─▶ settlement (ledger posting + final state).
  *
- * <p>Each step is its own local transaction and each step is idempotent:
- * <ul>
- *   <li>risk returns the stored assessment if the transfer was already scored,</li>
- *   <li>the ledger ignores a second posting with the same reference,</li>
- *   <li>the final state change is skipped if the transfer is already terminal.</li>
- * </ul>
- * So if the process crashes between steps, Spring Modulith republishes the incomplete
- * event on restart and the saga simply resumes. No distributed transaction needed.
+ * <p>Risk runs outside any transaction (it may call a model). Every status decision then takes a
+ * row lock on the transfer and checks the status it expects, so approve, decline and failure can
+ * never overtake each other. Settlement posts to the ledger and marks the transfer COMPLETED in
+ * that same transaction: the wallet module joins it, so the money moves if and only if the
+ * transfer completes. Lock order is always transfer row, then the ledger's reference lock, then
+ * wallet rows.
+ *
+ * <p>If the process crashes, nothing half-done is committed. On the automatic path Spring Modulith
+ * republishes the incomplete event on restart and the saga resumes: risk returns its stored
+ * decision and settlement runs again. On the review path the analyst retries.
  */
 @Component
 class TransferProcessor {
@@ -78,7 +82,7 @@ class TransferProcessor {
 
     void process(UUID transferId) {
         var transfer = transfers.findById(transferId).orElseThrow();
-        if (transfer.status() != Transfer.Status.PENDING_RISK) {
+        if (transfer.status() != TransferStatus.PENDING_RISK) {
             log.debug("Transfer {} already {}; nothing to do", transferId, transfer.status());
             return;
         }
@@ -89,79 +93,104 @@ class TransferProcessor {
 
         switch (decision.outcome()) {
             case REJECT -> reject(transferId, decision.score(),
-                    "risk_rejected: " + String.join(", ", decision.reasons()), RejectionStage.RISK);
+                    "risk_rejected: " + String.join(", ", decision.reasons()), RejectionStage.RISK,
+                    TransferStatus.PENDING_RISK);
             case REVIEW -> holdForReview(transferId, decision.score());
-            case APPROVE -> settle(transferId, decision.score());
+            case APPROVE -> settle(transferId, decision.score(), TransferStatus.PENDING_RISK);
         }
     }
 
-    /** Also called by the admin review flow once a human approves. */
-    void settle(UUID transferId, Integer score) {
-        var transfer = transfers.findById(transferId).orElseThrow();
-        if (transfer.isTerminal()) {
-            return;
-        }
-        WalletApi.PostingReceipt receipt;
+    /**
+     * Posts the money and completes the transfer in one transaction, under the transfer's row lock.
+     * {@code expected} is PENDING_RISK on the automatic path and IN_REVIEW when an analyst approves.
+     */
+    void settle(UUID transferId, Integer score, TransferStatus expected) {
+        record Settled(Transfer transfer, UUID journalId) {}
+        Settled settled;
         try {
-            receipt = wallets.post(new Posting("transfer:" + transferId, transfer.initiatorId(),
-                    transfer.recipientId(), transfer.amount(), Posting.Kind.TRANSFER));
-        } catch (DomainException.RuleViolation | DomainException.NotFound businessFailure) {
+            settled = tx.execute(s -> lockExpecting(transferId, expected).map(t -> {
+                WalletApi.PostingReceipt receipt;
+                try {
+                    // Joins this transaction (default propagation): no separate commit for the ledger.
+                    receipt = wallets.post(new Posting("transfer:" + transferId, t.initiatorId(),
+                            t.recipientId(), t.amount(), Posting.Kind.TRANSFER));
+                } catch (DomainException.RuleViolation | DomainException.NotFound businessFailure) {
+                    throw new PostingRefused(businessFailure);   // rolls the whole transaction back
+                }
+                t.complete(receipt.journalId(), score);
+                events.publishEvent(new TransferCompleted(t.id(), t.initiatorId(), t.recipientId(),
+                        t.amount().minor(), t.amount().currencyCode(), t.note(),
+                        t.riskScore() == null ? 0 : t.riskScore(), Instant.now()));
+                return new Settled(t, receipt.journalId());
+            }).orElse(null));
+        } catch (PostingRefused refused) {
             // Funds spent elsewhere since the request, wallet frozen, etc. A final outcome, not a retry.
-            fail(transferId, businessFailure.code());
+            fail(transferId, refused.code, expected);
             return;
         }
-        Transfer completed = tx.execute(s -> {
-            var t = transfers.findById(transferId).orElseThrow();
-            if (t.isTerminal()) {
-                return null;
-            }
-            t.complete(receipt.journalId(), score);
-            events.publishEvent(new TransferCompleted(t.id(), t.initiatorId(), t.recipientId(),
-                    t.amount().minor(), t.amount().currencyCode(), t.note(),
-                    t.riskScore() == null ? 0 : t.riskScore(), Instant.now()));
-            return t;
-        });
         // Telemetry after commit, and only when this call made the state change.
-        if (completed != null) {
-            telemetry.completed(completed, receipt.journalId());
+        if (settled != null) {
+            telemetry.completed(settled.transfer(), settled.journalId());
         }
     }
 
-    void reject(UUID transferId, Integer score, String reason, RejectionStage stage) {
-        Transfer rejected = tx.execute(s -> {
-            var t = transfers.findById(transferId).orElseThrow();
-            if (t.isTerminal()) {
-                return null;
-            }
+    void reject(UUID transferId, Integer score, String reason, RejectionStage stage, TransferStatus expected) {
+        Transfer rejected = tx.execute(s -> lockExpecting(transferId, expected).map(t -> {
             t.reject(score, reason);
             events.publishEvent(new TransferRejected(t.id(), t.initiatorId(), reason, Instant.now()));
             return t;
-        });
+        }).orElse(null));
         if (rejected != null) {
             telemetry.rejected(rejected, score, stage);
         }
     }
 
     private void holdForReview(UUID transferId, int score) {
-        Transfer held = tx.execute(s -> {
-            var t = transfers.findById(transferId).orElseThrow();
+        Transfer held = tx.execute(s -> lockExpecting(transferId, TransferStatus.PENDING_RISK).map(t -> {
             t.holdForReview(score);
             events.publishEvent(new TransferHeldForReview(t.id(), t.initiatorId(), score, Instant.now()));
             return t;
-        });
-        telemetry.heldForReview(held, score);
+        }).orElse(null));
+        if (held != null) {
+            telemetry.heldForReview(held, score);
+        }
     }
 
-    private void fail(UUID transferId, String reason) {
-        Boolean changed = tx.execute(s -> transfers.findById(transferId)
-                .filter(t -> !t.isTerminal())
-                .map(t -> {
-                    t.fail(reason);
-                    return true;
-                })
-                .orElse(false));
+    private void fail(UUID transferId, String reason, TransferStatus expected) {
+        Boolean changed = tx.execute(s -> lockExpecting(transferId, expected).map(t -> {
+            t.fail(reason);
+            return true;
+        }).orElse(false));
         if (Boolean.TRUE.equals(changed)) {
             telemetry.failed(transferId, reason);
+        }
+    }
+
+    /**
+     * Locks the transfer row and checks its status. Must run inside a transaction. On the review
+     * path a different status means someone else decided first: 409. On the automatic path it means
+     * another delivery of the same event already decided: nothing to do.
+     */
+    private Optional<Transfer> lockExpecting(UUID transferId, TransferStatus expected) {
+        var t = transfers.findForUpdate(transferId)
+                .orElseThrow(() -> new DomainException.NotFound("transfer_not_found", "No transfer " + transferId));
+        if (t.status() == expected) {
+            return Optional.of(t);
+        }
+        if (expected == TransferStatus.IN_REVIEW) {
+            throw new DomainException.Conflict("not_in_review", "Transfer is " + t.status());
+        }
+        log.debug("Transfer {} already {}; nothing to do", transferId, t.status());
+        return Optional.empty();
+    }
+
+    /** The ledger refused the posting for a business reason; carries the code out of the rolled-back transaction. */
+    private static final class PostingRefused extends RuntimeException {
+        private final String code;
+
+        PostingRefused(DomainException cause) {
+            super(cause.getMessage(), cause, false, false);
+            this.code = cause.code();
         }
     }
 }
