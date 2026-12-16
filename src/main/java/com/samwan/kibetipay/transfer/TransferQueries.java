@@ -1,6 +1,7 @@
 package com.samwan.kibetipay.transfer;
 
 import com.samwan.kibetipay.shared.paging.Page;
+import com.samwan.kibetipay.wallet.WalletApi.Refusal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -65,14 +66,23 @@ public interface TransferQueries {
         };
     }
 
+    /**
+     * Every wallet refusal gets an explicit decision (no {@code default}): a new {@link Refusal}
+     * does not compile until someone picks its customer message. Codes the enum does not know,
+     * such as older stored ones, get the generic message.
+     */
     private static String failedMessage(String code) {
-        String reason = code == null ? "" : code;
-        return switch (reason) {
-            case "insufficient_funds" ->
+        return Refusal.fromCode(code).map(refusal -> switch (refusal) {
+            case INSUFFICIENT_FUNDS ->
                     "Your balance was too low when we processed this transfer. No money left your wallet.";
-            case "wallet_not_found" -> "The recipient's wallet could not be found. No money left your wallet.";
-            default -> "This transfer could not be completed. No money left your wallet. "
-                    + "Contact support and quote the reference if this keeps happening.";
-        };
+            case WALLET_NOT_FOUND -> "The recipient's wallet could not be found. No money left your wallet.";
+            // Generic, as before this change. Never name a frozen wallet (CustomerTransferViewTest).
+            case WALLET_FROZEN, SELF_TRANSFER, CURRENCY_MISMATCH -> genericFailure();
+        }).orElseGet(TransferQueries::genericFailure);
+    }
+
+    private static String genericFailure() {
+        return "This transfer could not be completed. No money left your wallet. "
+                + "Contact support and quote the reference if this keeps happening.";
     }
 }
