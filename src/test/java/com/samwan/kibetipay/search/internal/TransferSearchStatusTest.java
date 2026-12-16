@@ -15,7 +15,7 @@ class TransferSearchStatusTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"HELD_FOR_REVIEW, IN_REVIEW", "COMPLETED, COMPLETED", "REJECTED, REJECTED"})
+    @CsvSource({"HELD_FOR_REVIEW, IN_REVIEW", "COMPLETED, COMPLETED", "REJECTED, REJECTED", "FAILED, FAILED"})
     void mapsTheIndexVocabulary(String indexed, TransferStatus expected) {
         assertThat(TransferSearch.toTransferStatus(doc(indexed))).isEqualTo(expected);
     }

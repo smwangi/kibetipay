@@ -7,6 +7,7 @@ import com.samwan.kibetipay.shared.error.DomainException;
 import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.support.Race;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferCompleted;
+import com.samwan.kibetipay.transfer.TransferEvents.TransferFailed;
 import com.samwan.kibetipay.transfer.internal.command.TransferCommandHandler;
 import com.samwan.kibetipay.transfer.internal.command.TransferCommandHandler.InitiateTransfer;
 import com.samwan.kibetipay.transfer.internal.command.TransferReviewHandler;
@@ -17,6 +18,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -48,7 +50,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         "app.risk.velocity-max-transfers=1000"
 })
 @ActiveProfiles("test")
-@Import({TestcontainersConfig.class, TransferReviewIntegrationTest.FailOnce.class})
+@Import({TestcontainersConfig.class, TransferReviewIntegrationTest.FailOnce.class,
+        TransferReviewIntegrationTest.FailedEvents.class})
 class TransferReviewIntegrationTest {
 
     private static final int RACE_ROUNDS = 20;
@@ -73,6 +76,17 @@ class TransferReviewIntegrationTest {
             if (ARMED.compareAndSet(true, false)) {
                 throw new IllegalStateException("injected failure after posting " + e.transferId());
             }
+        }
+    }
+
+    /** Records published {@link TransferFailed} events; search and other read models depend on them. */
+    @TestConfiguration
+    static class FailedEvents {
+        static final ConcurrentLinkedQueue<TransferFailed> RECEIVED = new ConcurrentLinkedQueue<>();
+
+        @EventListener
+        void on(TransferFailed e) {
+            RECEIVED.add(e);
         }
     }
 
@@ -147,6 +161,11 @@ class TransferReviewIntegrationTest {
         review.approve(id);   // returns normally (204), as today; the outcome is in the status
 
         assertThat(status(id)).isEqualTo("FAILED");
+        assertThat(FailedEvents.RECEIVED).filteredOn(e -> e.transferId().equals(id)).singleElement()
+                .satisfies(e -> {
+                    assertThat(e.initiatorId()).isEqualTo(parties.sender());
+                    assertThat(e.reason()).isEqualTo(failureReason(id));
+                });
         assertThat(journals(id)).isZero();
         assertThat(balance(parties.sender())).isEqualTo(50_00);
         assertThat(balance(parties.recipient())).isZero();
@@ -223,6 +242,10 @@ class TransferReviewIntegrationTest {
 
     private String status(UUID id) {
         return jdbc.sql("SELECT status FROM transfer WHERE id = :id").param("id", id).query(String.class).single();
+    }
+
+    private String failureReason(UUID id) {
+        return jdbc.sql("SELECT failure_reason FROM transfer WHERE id = :id").param("id", id).query(String.class).single();
     }
 
     private long journals(UUID id) {

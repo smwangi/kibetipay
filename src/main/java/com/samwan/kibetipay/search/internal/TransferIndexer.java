@@ -4,6 +4,7 @@ import static com.samwan.kibetipay.search.internal.DocumentWriter.fields;
 
 import com.samwan.kibetipay.search.internal.SearchIndices.Kind;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferCompleted;
+import com.samwan.kibetipay.transfer.TransferEvents.TransferFailed;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferHeldForReview;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferRejected;
 import java.util.Map;
@@ -26,10 +27,13 @@ class TransferIndexer {
     private enum Status {
         HELD_FOR_REVIEW,
         COMPLETED,
-        REJECTED
+        REJECTED,
+        FAILED
     }
 
-    static final Map<String, Integer> RANKS = Map.of(Status.HELD_FOR_REVIEW.name(), 1, Status.COMPLETED.name(), 2, Status.REJECTED.name(), 2);
+    // Outcomes share the top rank: a late "held" event never overwrites one.
+    static final Map<String, Integer> RANKS = Map.of(Status.HELD_FOR_REVIEW.name(), 1, Status.COMPLETED.name(), 2,
+            Status.REJECTED.name(), 2, Status.FAILED.name(), 2);
 
     private final DocumentWriter writer;
 
@@ -66,5 +70,14 @@ class TransferIndexer {
                 "transferId", e.transferId().toString(),
                 "initiatorId", e.initiatorId(),
                 "reason", e.reason()), Status.REJECTED.name(), RANKS, e.at());
+    }
+
+    @ApplicationModuleListener
+    @Retryable(maxRetries = 3, delay = 200, multiplier = 3)
+    void on(TransferFailed e) {
+        writer.upsertWithStatus(Kind.TRANSFERS, e.transferId().toString(), fields(
+                "transferId", e.transferId().toString(),
+                "initiatorId", e.initiatorId(),
+                "reason", e.reason()), Status.FAILED.name(), RANKS, e.at());
     }
 }

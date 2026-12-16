@@ -25,4 +25,11 @@ public final class TransferEvents {
     public record TransferRejected(UUID transferId, String initiatorId, String reason, Instant at) {}
 
     public record TransferHeldForReview(UUID transferId, String initiatorId, int riskScore, Instant at) {}
+
+    /**
+     * The ledger refused the posting (for example, insufficient funds or a frozen wallet), so no
+     * money moved. Distinct from {@link TransferRejected}, which is a risk decision. {@code reason}
+     * is an internal ledger code: never show it to a customer.
+     */
+    public record TransferFailed(UUID transferId, String initiatorId, String reason, Instant at) {}
 }
