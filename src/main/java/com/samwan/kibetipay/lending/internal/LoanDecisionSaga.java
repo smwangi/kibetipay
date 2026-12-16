@@ -86,10 +86,9 @@ class LoanDecisionSaga {
             return;
         }
 
-        // 2. Agent exposure: an agent's outstanding book may not exceed its lending limit.
+        // 2. Early refusal only. Capacity is not reserved while scoring or awaiting review.
         var agent = agents.get(loan.agentId());
-        long exposure = limits.agentExposure(agent.id()) + loan.principal().minor();
-        if (exposure > agent.lendingLimit().minor()) {
+        if (loan.principal().compareTo(limits.agentHeadroom(agent)) > 0) {
             decline(loanId, DeclineReason.AGENT_LIMIT, "agent_limit_exceeded");
             return;
         }
@@ -130,6 +129,13 @@ class LoanDecisionSaga {
                 if (l.status() != Loan.Status.APPLIED && l.status() != Loan.Status.IN_REVIEW) {
                     throw new DomainException.Conflict("invalid_loan_state", "Loan " + loanId + " is " + l.status());
                 }
+                // Separate statements: after waiting for another loan's commit, READ COMMITTED
+                // gives the exposure query a fresh snapshot of that agent's installments.
+                var agent = agents.getForUpdate(l.agentId());
+                if (l.principal().compareTo(limits.agentHeadroom(agent)) > 0) {
+                    decline(l, DeclineReason.AGENT_LIMIT, "agent_limit_exceeded");
+                    return;
+                }
                 var receipt = wallets.postJournal(new JournalRequest("loan:disburse:" + loanId,
                         LendingJournalKinds.LOAN_DISBURSEMENT, List.of(
                         Leg.debit(SystemAccounts.LENDING_POOL, l.principal()),
@@ -150,10 +156,14 @@ class LoanDecisionSaga {
             if (l.status() == Loan.Status.DECLINED) {
                 return;   // replay
             }
-            l.decline(reasons);
-            events.publishEvent(new LoanDeclined(l.id(), l.borrowerId(), reasons, Instant.now(clock)));
-            telemetry.declined(loanId, reason);
+            decline(l, reason, reasons);
         });
+    }
+
+    private void decline(Loan loan, DeclineReason reason, String reasons) {
+        loan.decline(reasons);
+        events.publishEvent(new LoanDeclined(loan.id(), loan.borrowerId(), reasons, Instant.now(clock)));
+        telemetry.declined(loan.id(), reason);
     }
 
     private void holdForReview(UUID loanId, ReviewReason reason) {

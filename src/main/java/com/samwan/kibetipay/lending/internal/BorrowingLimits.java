@@ -1,5 +1,7 @@
 package com.samwan.kibetipay.lending.internal;
 
+import com.samwan.kibetipay.agent.AgentApi.AgentView;
+import com.samwan.kibetipay.shared.money.Money;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -48,6 +50,11 @@ class BorrowingLimits {
                         WHERE borrower_id = :b AND status IN ('OFFERED', 'APPLIED', 'IN_REVIEW', 'ACTIVE', 'DEFAULTED')
                         """)
                 .param("b", borrowerId).query(Long.class).single() > 0;
+    }
+
+    Money agentHeadroom(AgentView agent) {
+        var limit = agent.lendingLimit();
+        return limit.minus(Money.of(agentExposure(agent.id()), limit.currencyCode()));
     }
 
     /** Principal still outstanding on the agent's own active and defaulted loans. */
