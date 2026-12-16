@@ -233,6 +233,7 @@ class TransferSearch {
             case "HELD_FOR_REVIEW" -> TransferStatus.IN_REVIEW;
             case "COMPLETED" -> TransferStatus.COMPLETED;
             case "REJECTED" -> TransferStatus.REJECTED;
+            case "FAILED" -> TransferStatus.FAILED;
             default -> {
                 log.warn("Indexed transfer {} has unknown status {}; returning it without a status message",
                         d.transferId(), indexed);

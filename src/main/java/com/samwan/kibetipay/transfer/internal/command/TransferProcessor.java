@@ -5,6 +5,7 @@ import com.samwan.kibetipay.risk.RiskApi.RiskDecision;
 import com.samwan.kibetipay.risk.RiskApi.RiskRequest;
 import com.samwan.kibetipay.shared.error.DomainException;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferCompleted;
+import com.samwan.kibetipay.transfer.TransferEvents.TransferFailed;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferHeldForReview;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferRejected;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferRequested;
@@ -159,6 +160,7 @@ class TransferProcessor {
     private void fail(UUID transferId, String reason, TransferStatus expected) {
         Boolean changed = tx.execute(s -> lockExpecting(transferId, expected).map(t -> {
             t.fail(reason);
+            events.publishEvent(new TransferFailed(t.id(), t.initiatorId(), reason, Instant.now()));
             return true;
         }).orElse(false));
         if (Boolean.TRUE.equals(changed)) {

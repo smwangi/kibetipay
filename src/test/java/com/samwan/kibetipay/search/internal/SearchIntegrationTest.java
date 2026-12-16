@@ -7,6 +7,7 @@ import com.samwan.kibetipay.lending.LendingEvents.RepaymentReceived;
 import com.samwan.kibetipay.search.internal.SearchIndices.Kind;
 import com.samwan.kibetipay.search.internal.SearchPage.Paging;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferCompleted;
+import com.samwan.kibetipay.transfer.TransferEvents.TransferFailed;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferHeldForReview;
 import java.io.IOException;
 import java.time.Instant;
@@ -98,6 +99,25 @@ class SearchIntegrationTest {
         var view = transferSearch.search(criteria(null), null).hits().getFirst().item();
         assertThat(view.status()).isEqualTo("COMPLETED");
         assertThat(view.updatedAt()).isEqualTo(done.completedAt().truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
+    }
+
+    @Test
+    void heldTransferThatFailsOnApproveShowsAsFailedAndALateHeldEventDoesNotRegressIt() throws IOException {
+        UUID id = UUID.randomUUID();
+        Instant failedAt = Instant.now();
+        transferIndexer.on(new TransferHeldForReview(id, "alice", 80, failedAt.minusSeconds(600)));
+        transferIndexer.on(new TransferFailed(id, "alice", "insufficient_funds", failedAt));
+        transferIndexer.on(new TransferHeldForReview(id, "alice", 80, failedAt.minusSeconds(600)));  // redelivery
+        refresh();
+
+        var admin = transferSearch.search(criteria(null), null).hits().getFirst().item();
+        assertThat(admin.status()).isEqualTo("FAILED");
+        assertThat(admin.reason()).isEqualTo("insufficient_funds");
+
+        // The customer sees the plain-language message in place of the ledger code.
+        var customer = transferSearch.search(criteria(null), "alice").hits().getFirst().item();
+        assertThat(customer.status()).isEqualTo("FAILED");
+        assertThat(customer.reason()).contains("balance was too low").doesNotContain("insufficient_funds");
     }
 
     @Test
