@@ -87,7 +87,7 @@ class LendingNotifications {
     void repayment(RepaymentReceived e) {
         insert(e.borrowerId(), "repayment:" + e.repaymentId(), "REPAYMENT_RECEIVED",
                 LoanMessages.repaymentReceived(product(lookup(e.loanId(), e.borrowerId())),
-                        Amounts.display(Money.of(e.amountMinor(), currency))), e.at());
+                        Amounts.display(Money.of(e.amountMinor(), e.currency()))), e.at());
     }
 
     @ApplicationModuleListener

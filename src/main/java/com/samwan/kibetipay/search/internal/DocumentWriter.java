@@ -4,11 +4,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.BuiltinScriptLanguage;
 import org.opensearch.client.opensearch._types.OpenSearchException;
+import org.opensearch.client.opensearch._types.Result;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Component;
 
@@ -62,31 +64,71 @@ class DocumentWriter {
     }
 
     void scriptedUpsert(SearchIndices.Kind kind, String id, String script, Map<String, JsonData> params) {
+        scriptedUpsert(kind, id, script, params, List.of());
+    }
+
+    /** What a scripted upsert did, plus the requested fields of the document as stored afterwards. */
+    record Upserted(Result result, Map<?, ?> fields) {
+        /** False when the script turned the write into a no-op, e.g. a redelivered event. */
+        boolean changed() {
+            return result != Result.NoOp;
+        }
+    }
+
+    /**
+     * Same as {@link #scriptedUpsert(SearchIndices.Kind, String, String, Map)}, and also reports what the
+     * write did and returns the named fields as stored after the script ran (empty if none came back).
+     */
+    Upserted scriptedUpsert(SearchIndices.Kind kind, String id, String script, Map<String, JsonData> params,
+                            List<String> returnFields) {
         try {
-            update(kind, id, script, params);
+            return update(kind, id, script, params, returnFields);
         } catch (OpenSearchException e) {
             if (!isMissingAlias(e)) {
                 throw e;
             }
             indices.ensure(kind);   // cluster was down at startup: create lazily, then retry once
-            update(kind, id, script, params);
+            return update(kind, id, script, params, returnFields);
         }
     }
 
-    private void update(SearchIndices.Kind kind, String id, String script, Map<String, JsonData> params) {
+    /** The named fields of a stored document; empty if the document or the index does not exist yet. */
+    Map<?, ?> fetch(SearchIndices.Kind kind, String id, List<String> fields) {
         try {
-            client.update(u -> u
-                            .index(indices.alias(kind))
-                            .id(id)
-                            .requireAlias(true)
-                            .retryOnConflict(5)          // concurrent events for the same document
-                            .scriptedUpsert(true)
-                            .upsert(Map.of())
-                            .script(s -> s.inline(i -> i
-                                    .lang(l -> l.builtin(BuiltinScriptLanguage.Painless))
-                                    .source(script)
-                                    .params(params))),
+            var response = client.get(g -> g.index(indices.alias(kind)).id(id).sourceIncludes(fields), Map.class);
+            return response.found() && response.source() != null ? response.source() : Map.of();
+        } catch (OpenSearchException e) {
+            if (isMissingAlias(e)) {
+                return Map.of();
+            }
+            throw e;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private Upserted update(SearchIndices.Kind kind, String id, String script, Map<String, JsonData> params,
+                            List<String> returnFields) {
+        try {
+            var response = client.update(u -> {
+                        u.index(indices.alias(kind))
+                                .id(id)
+                                .requireAlias(true)
+                                .retryOnConflict(5)          // concurrent events for the same document
+                                .scriptedUpsert(true)
+                                .upsert(Map.of())
+                                .script(s -> s.inline(i -> i
+                                        .lang(l -> l.builtin(BuiltinScriptLanguage.Painless))
+                                        .source(script)
+                                        .params(params)));
+                        if (!returnFields.isEmpty()) {
+                            u.source(c -> c.filter(f -> f.includes(returnFields)));
+                        }
+                        return u;
+                    },
                     Map.class);
+            var get = response.get();
+            return new Upserted(response.result(), get == null || get.source() == null ? Map.of() : get.source());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

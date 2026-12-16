@@ -2,6 +2,7 @@ package com.samwan.kibetipay.search.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.samwan.kibetipay.lending.LendingEvents.LoanDefaulted;
 import com.samwan.kibetipay.lending.LendingEvents.LoanDisbursed;
 import com.samwan.kibetipay.lending.LendingEvents.RepaymentReceived;
 import com.samwan.kibetipay.search.internal.SearchIndices.Kind;
@@ -16,9 +17,12 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.transport.OpenSearchTransport;
 import org.opensearch.testcontainers.OpenSearchContainer;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -140,11 +144,15 @@ class SearchIntegrationTest {
     @Test
     void redeliveredRepaymentIsCountedOnceEvenBeforeDisbursementIsIndexed() throws IOException {
         UUID loan = UUID.randomUUID();
-        var repayment = new RepaymentReceived(loan, UUID.randomUUID(), "alice", "WALLET", 850_00, Instant.now());
+        // USD while the searcher's fallback is KES: proves the currency comes from the event (spec 001).
+        var repayment = new RepaymentReceived(loan, UUID.randomUUID(), "alice", "WALLET", 850_00, "USD", Instant.now());
 
         loanIndexer.on(repayment);   // arrives first (async listeners race)
         loanIndexer.on(repayment);   // outbox redelivery
-        loanIndexer.on(new LoanDisbursed(loan, "alice", UUID.randomUUID(), 3_000_00, "KES",
+        refresh();
+        assertThat(onlyLoan("alice").repaid()).isEqualTo("USD 850.00");
+
+        loanIndexer.on(new LoanDisbursed(loan, "alice", UUID.randomUUID(), 3_000_00, "USD",
                 Instant.now().minusSeconds(3600)));
         refresh();
 
@@ -152,13 +160,83 @@ class SearchIntegrationTest {
         var view = page.hits().getFirst().item();
         assertThat(view.status()).isEqualTo("ACTIVE");
         assertThat(view.repaymentCount()).isEqualTo(1);
+        assertThat(view.repaid()).isEqualTo("USD 850.00");
+        assertThat(view.principal()).isEqualTo("USD 3000.00");
         assertThat(page.facets()).singleElement().satisfies(t -> {
             assertThat(t.status()).isEqualTo("ACTIVE");
             assertThat(t.loans()).isEqualTo(1);
         });
     }
 
+    @Test
+    void defaultRecordsOutstandingAmountWithItsCurrency() throws IOException {
+        UUID loan = UUID.randomUUID();
+        loanIndexer.on(new LoanDefaulted(loan, "bob", UUID.randomUUID(), 1_200_00, "USD", Instant.now()));
+        refresh();
+
+        var view = onlyLoan("bob");
+        assertThat(view.status()).isEqualTo("DEFAULTED");
+        assertThat(view.outstandingAtDefault()).isEqualTo("USD 1200.00");
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void repaymentInAnotherCurrencyKeepsTheLoansCurrencyAndIsLoggedOnce(CapturedOutput output) throws IOException {
+        UUID loan = UUID.randomUUID();
+        loanIndexer.on(new LoanDisbursed(loan, "carol", UUID.randomUUID(), 3_000_00, "KES", Instant.now()));
+        var repayment = new RepaymentReceived(loan, UUID.randomUUID(), "carol", "WALLET", 500_00, "USD", Instant.now());
+        loanIndexer.on(repayment);
+        loanIndexer.on(repayment);   // outbox redelivery: a no-op, so no second warning
+        refresh();
+
+        var view = onlyLoan("carol");
+        assertThat(view.repaymentCount()).isEqualTo(1);
+        assertThat(view.repaid()).isEqualTo("KES 500.00");
+        String warning = "RepaymentReceived currency USD differs from indexed loan currency KES for loan " + loan;
+        assertThat(occurrences(output.getAll(), warning)).isEqualTo(1);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void disbursementInAnotherCurrencyWinsAndIsLogged(CapturedOutput output) throws IOException {
+        UUID loan = UUID.randomUUID();
+        loanIndexer.on(new RepaymentReceived(loan, UUID.randomUUID(), "dan", "WALLET", 500_00, "USD", Instant.now()));
+        loanIndexer.on(new LoanDisbursed(loan, "dan", UUID.randomUUID(), 3_000_00, "KES",
+                Instant.now().minusSeconds(3600)));
+        refresh();
+
+        var view = onlyLoan("dan");
+        assertThat(view.principal()).isEqualTo("KES 3000.00");
+        assertThat(view.repaid()).isEqualTo("KES 500.00");
+        assertThat(output).contains("LoanDisbursed currency KES differs from indexed loan currency USD for loan " + loan);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void matchingCurrenciesInAnyOrderAreNotLogged(CapturedOutput output) throws IOException {
+        UUID loan = UUID.randomUUID();
+        loanIndexer.on(new RepaymentReceived(loan, UUID.randomUUID(), "erin", "WALLET", 500_00, "KES", Instant.now()));
+        loanIndexer.on(new LoanDisbursed(loan, "erin", UUID.randomUUID(), 3_000_00, "KES", Instant.now()));
+        loanIndexer.on(new LoanDefaulted(loan, "erin", UUID.randomUUID(), 2_500_00, "KES", Instant.now()));
+
+        assertThat(output).doesNotContain("differs from indexed loan currency");
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    private static int occurrences(String text, String needle) {
+        int count = 0;
+        for (int at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length())) {
+            count++;
+        }
+        return count;
+    }
+
+    private LoanSearch.LoanView onlyLoan(String borrower) {
+        var hits = loanSearch.search(new LoanSearch.Criteria(null, null, null, borrower, new Paging(0, 10))).hits();
+        assertThat(hits).hasSize(1);
+        return hits.getFirst().item();
+    }
 
     private java.util.List<String> texts(String q) {
         return transferSearch.search(criteria(q), null).hits().stream().map(h -> h.item().note()).toList();
