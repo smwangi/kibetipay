@@ -37,6 +37,9 @@ Status checks cannot manufacture a successful payment.
 
 ## Operating it
 
+For ledger mismatches, stuck payments, failed loan jobs or missing backups, follow the
+[incident runbooks](../docs/specs/017-incident-runbooks.md) before replaying work.
+
 ```bash
 docker compose -f deploy/compose.yaml ps                 # health of each service
 docker compose -f deploy/compose.yaml logs -f api        # ECS JSON logs, one event per line
