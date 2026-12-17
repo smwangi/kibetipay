@@ -10,7 +10,8 @@ The application currently operates a single currency per deployment; it does not
 | --- | --- |
 | `POST /api/wallets` | Open the caller's wallet. |
 | `GET /api/wallets/me` | Get the caller's balance. |
-| `POST /api/wallets/me/deposits` | Credit a wallet using a required `Idempotency-Key`. |
+| `GET /api/wallets/me/top-up-capabilities` | Get the [available top-up methods](../../../../../../../docs/specs/012-sandbox-top-ups.md) for this backend. |
+| `POST /api/wallets/me/deposits` | Simulate a credit to the caller's wallet using a required `Idempotency-Key`; 403 unless `simulatedDepositEnabled`. |
 | `GET /api/wallets/me/statement` | Page through the caller's ledger entries, newest first (`limit`, `cursor`, inclusive `from`/`to`). Transfer and reversal lines name the counterparty; system accounts are never named. |
 | `GET /api/wallets/me/summary` | Money in and out by journal kind and an end-of-day balance series for the last `days` (7–366) days, from the ledger. |
 

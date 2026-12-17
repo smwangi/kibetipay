@@ -1,10 +1,11 @@
 package com.samwan.kibetipay.mobilemoney.internal;
 
-import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.mobilemoney.MobileMoneyGateway.Msisdn;
+import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.shared.paging.Page;
 import com.samwan.kibetipay.shared.security.CurrentUser;
 import com.samwan.kibetipay.shared.time.TimeConfig;
+import com.samwan.kibetipay.wallet.TopUpPolicy;
 import com.samwan.kibetipay.wallet.WalletApi;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
@@ -25,12 +26,20 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 class CollectionController {
     private final CollectionService collections;
     private final WalletApi wallets;
-    CollectionController(CollectionService collections, WalletApi wallets) { this.collections = collections; this.wallets = wallets; }
+    private final TopUpPolicy topUps;
+
+    CollectionController(CollectionService collections, WalletApi wallets, TopUpPolicy topUps) {
+        this.collections = collections;
+        this.wallets = wallets;
+        this.topUps = topUps;
+    }
+
     record Request(@NotBlank @Pattern(regexp = Msisdn.INTERNATIONAL_PATTERN) String msisdn,
                    @NotNull @DecimalMin("1.00") @Digits(integer = 9, fraction = 2) BigDecimal amount) {}
 
@@ -38,6 +47,9 @@ class CollectionController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     CollectionService.Result initiate(@RequestHeader("Idempotency-Key") @Pattern(regexp = "[A-Za-z0-9-]{8,64}") String key,
                                       @Valid @RequestBody Request request) {
+        if (!topUps.capabilities().mobileMoneyEnabled()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Mobile money top-ups are disabled.");
+        }
         return collections.initiate(CurrentUser.id(), key, request.msisdn(), Money.ofMajor(request.amount(), wallets.defaultCurrency()));
     }
 

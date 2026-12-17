@@ -30,10 +30,19 @@ docker compose -f deploy/compose.yaml -f deploy/compose.observability.yaml up -d
 Both env files are gitignored. `users.env` holds bcrypt hashes only. To add a user or change a password,
 edit it and run `docker compose -f deploy/compose.yaml up -d api` (plus the overlay file if you use it).
 
-New customers open a wallet in the web app on first use. In this setup a top-up is a direct deposit.
-The M-Pesa-style top-up (`/api/mobile-money/collections`) talks to the built-in simulator.
-Ordinary accepted requests stay `PENDING` here: the dev callback and timeout fixtures are disabled.
-Status checks cannot manufacture a successful payment.
+### Sandbox top-ups
+
+New customers open a wallet in the web app on first use. Top-ups are **off by default**,
+including on upgrade. For a synthetic demo only, set `KIBETIPAY_SANDBOX_DEPOSITS=true`
+in `deploy/.env` and run `docker compose -f deploy/compose.yaml up -d api` (include your
+overlay if used). Keep the `prod` profile. Every signed-in user can now credit their own
+wallet with test funds without payment. Never use real funds or customer data.
+
+Reload **Top up** to see **Simulate deposit**. The web app checks the API at runtime;
+deposits appear on the wallet statement. Remove the setting or set it to `false` and
+recreate the API as above to disable new deposits. Posted entries remain in the ledger.
+Mobile money prompts are unavailable either way: the deployed simulator cannot complete
+ordinary requests. This does not disable history or recovery for existing collections.
 
 ## Operating it
 
@@ -194,4 +203,4 @@ Overlay:
 
 - **Public access.** Exposing this beyond the machine needs TLS, a real identity provider instead of the
   configured users, and rate limiting in front of the API.
-- **Real mobile money provider credentials.** Without them, collections run against the simulator.
+- **Real mobile money.** No real provider is integrated. Deployed top-ups are simulated deposits only.
