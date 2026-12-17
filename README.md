@@ -111,6 +111,10 @@ including the originating loan and repayment, at `GET /api/agents/me/commissions
 These notifications are in-app records; SMS delivery and external payout reconciliation are not
 implemented. Commissions are credited directly to agent wallets and are not external payouts.
 
+An uncertain wallet top-up triggers [bounded provider status checks](src/main/java/com/samwan/kibetipay/mobilemoney/README.md#collection-recovery),
+never a second payment prompt. Administrators can list unresolved collections and check an individual
+request against the offline simulator. A missing record does not mean the payment failed.
+
 Administrators can import expected payments and provider transaction evidence with
 `POST /api/admin/mobile-money/expected-payments` and `POST /api/admin/mobile-money/provider-transactions`.
 `GET /api/admin/mobile-money/reconciliation` compares the latest 500 rows and flags missing,

@@ -31,9 +31,9 @@ Both env files are gitignored. `users.env` holds bcrypt hashes only. To add a us
 edit it and run `docker compose -f deploy/compose.yaml up -d api` (plus the overlay file if you use it).
 
 New customers open a wallet in the web app on first use. In this setup a top-up is a direct deposit.
-The M-Pesa-style top-up (`/api/mobile-money/collections`) talks to the built-in simulator, which only
-settles through a dev-profile endpoint. Here those collections stay `PENDING` until a real provider is
-configured.
+The M-Pesa-style top-up (`/api/mobile-money/collections`) talks to the built-in simulator.
+Ordinary accepted requests stay `PENDING` here: the dev callback and timeout fixtures are disabled.
+Status checks cannot manufacture a successful payment.
 
 ## Operating it
 
@@ -62,6 +62,14 @@ check resume it. To pause the scheduler, set `APP_LENDING_EODCRON: "-"` under th
 `environment` in a Compose override and recreate the API container.
 Roll forward with a [checkpoint-aware worker](../docs/specs/004-resumable-loan-processing.md),
 not the old claim-only job.
+
+**Collection recovery (V18).** Stop old API workers before upgrading so every settlement and
+suspense writer uses the same receipt lock. No provider evidence is backfilled. For unknown or stale
+alerts, inspect `GET /api/admin/mobile-money/collections/unresolved` and `collection.check.failed` logs.
+After three automatic checks, [check manually](../src/main/java/com/samwan/kibetipay/mobilemoney/README.md#collection-recovery)
+when evidence is available. Never resend the prompt. To pause automatic checks during investigation,
+set `app.mobile-money.recovery-cron=-` on every API instance. Preserve the check budget and receipt
+history; roll forward rather than reverting to a writer without receipt locking.
 
 **Integrity.** The ledger reconciliation runs every 5 minutes. With the observability overlay its result
 is on the "KibetiPay · Operations" dashboard, and the alert rules are provisioned. Without the overlay,

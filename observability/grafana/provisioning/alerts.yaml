@@ -260,7 +260,7 @@
         },
         {
           "uid": "kp-mm-unknown-collections",
-          "title": "Mobile money collections with unknown outcome",
+          "title": "Mobile money collections with unknown or stale status",
           "condition": "B",
           "for": "15m",
           "noDataState": "NoData",
@@ -271,7 +271,7 @@
           },
           "annotations": {
             "summary": "A provider call ended without a trustworthy result",
-            "description": "The customer may have been charged without a wallet credit. Check the provider statement; never resubmit automatically.",
+            "description": "Check GET /api/admin/mobile-money/collections/unresolved. After automatic checks are exhausted, use POST /api/admin/mobile-money/collections/{id}/check. Never resubmit a payment prompt.",
             "dashboardUid": "kibetipay-ops"
           },
           "data": [
@@ -284,7 +284,7 @@
               "datasourceUid": "prometheus",
               "model": {
                 "refId": "A",
-                "expr": "sum(kibetipay_mobilemoney_collections_unresolved{state=\"unknown\"})",
+                "expr": "sum(kibetipay_mobilemoney_collections_unresolved{state=~\"unknown|stuck\"})",
                 "instant": true,
                 "range": false
               }

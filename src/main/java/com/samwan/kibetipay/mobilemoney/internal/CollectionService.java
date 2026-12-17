@@ -1,10 +1,12 @@
 package com.samwan.kibetipay.mobilemoney.internal;
 
-import com.samwan.kibetipay.shared.id.Ids;
 import com.samwan.kibetipay.mobilemoney.MobileMoneyEvents.TopUpSettled;
 import com.samwan.kibetipay.mobilemoney.MobileMoneyGateway;
+import com.samwan.kibetipay.mobilemoney.MobileMoneyGateway.CollectionOutcome;
+import com.samwan.kibetipay.mobilemoney.MobileMoneyGateway.CollectionReport;
 import com.samwan.kibetipay.mobilemoney.internal.CollectionState.Status;
 import com.samwan.kibetipay.shared.error.DomainException;
+import com.samwan.kibetipay.shared.id.Ids;
 import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.shared.paging.Cursor;
 import com.samwan.kibetipay.shared.paging.Page;
@@ -16,8 +18,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
@@ -50,6 +55,7 @@ class CollectionService {
         this.events = events;
     }
 
+    @Transactional(propagation = Propagation.NEVER)
     Result initiate(String owner, String key, String msisdn, Money amount) {
         var request = new MobileMoneyGateway.CollectionRequest(Ids.newId().toString(), msisdn, amount,
                 "wallet", "Wallet deposit");
@@ -57,12 +63,13 @@ class CollectionService {
             throw new WalletApi.WalletNotFoundException(owner, amount.currencyCode());
         }
         UUID id = UUID.fromString(request.idempotencyKey());
+        String provider = gateway.provider();
         int inserted = tx.execute(s -> jdbc.sql("""
                 INSERT INTO mobilemoney_collection (id, owner_id, idempotency_key, provider, msisdn,
                   amount_minor, currency, status, created_at, updated_at)
                 VALUES (:id, :owner, :key, :provider, :msisdn, :amount, :currency, 'SUBMITTING', :now, :now)
                 ON CONFLICT (owner_id, idempotency_key) DO NOTHING
-                """).param("id", id).param("owner", owner).param("key", key).param("provider", gateway.provider())
+                """).param("id", id).param("owner", owner).param("key", key).param("provider", provider)
                 .param("msisdn", msisdn).param("amount", amount.minor()).param("currency", amount.currencyCode())
                 .param("now", Timestamp.from(Instant.now(clock))).update());
         if (inserted == 0) {
@@ -77,11 +84,11 @@ class CollectionService {
         }
 
         // SUBMITTING is committed before the external call. A crash or timeout is ambiguous:
-        // never automatically issue a second request; operations must investigate.
+        // recovery may only query the original request key.
         var outcome = MobileMoneyTelemetry.CallOutcome.ERROR;
         try {
-            var response = telemetry.timeCall(gateway.provider(), "collection",
-                    () -> gateway.requestCollection(request), r -> MobileMoneyTelemetry.classify(gateway, r));
+            var response = telemetry.timeCall(provider, "collection",
+                    () -> gateway.requestCollection(request), r -> MobileMoneyTelemetry.classify(gateway, r).tag);
             outcome = MobileMoneyTelemetry.classify(gateway, response);
             if (outcome == MobileMoneyTelemetry.CallOutcome.INVALID_RESPONSE) {
                 markUnknown(id);
@@ -96,11 +103,72 @@ class CollectionService {
         } catch (RuntimeException e) {
             markUnknown(id);
         }
-        telemetry.collectionSubmitted(id, gateway.provider(), amount.minor(), amount.currencyCode(), outcome);
+        telemetry.collectionSubmitted(id, provider, amount.minor(), amount.currencyCode(), outcome);
         return result(byId(id, owner, false), false);
     }
 
     Result get(UUID id, String owner) { return result(byId(id, owner, false), false); }
+
+    @Transactional(propagation = Propagation.NEVER)
+    Result check(UUID id) {
+        var original = byId(id, null, false);
+        if (original.status().terminal()) {
+            return result(original, true);
+        }
+        if (!original.provider().equals(gateway.provider())) {
+            throw new DomainException.Conflict("provider_unavailable", "The original provider is not configured");
+        }
+        var report = telemetry.timeCall(original.provider(), "collection_status",
+                () -> gateway.collectionStatus(id.toString()), MobileMoneyTelemetry::statusOutcome);
+        if (report == null) {
+            throw mismatch(id);
+        }
+        if (report.isEmpty()) {
+            throw new DomainException.Unavailable("collection_unconfirmed",
+                    "Provider has no record of this request", null);
+        }
+        return tx.execute(s -> applyReport(byId(id, null, true), report.get()));
+    }
+
+    private Result applyReport(Collection c, CollectionReport report) {
+        // A callback or another check may have settled while the provider query was in flight.
+        if (c.status().terminal()) {
+            return result(c, true);
+        }
+        String requestId = report.providerRequestId();
+        var outcome = report.outcome();
+        if (!c.provider().equals(report.provider()) || !c.id().toString().equals(report.idempotencyKey())
+                || requestId == null || requestId.isBlank() || requestId.length() > 100
+                || (c.providerRequestId() != null && !c.providerRequestId().equals(requestId))
+                || !Money.of(c.amountMinor(), c.currency()).equals(report.amount()) || outcome == null
+                || (outcome == CollectionOutcome.REJECTED && c.status() == Status.PENDING)
+                || (report.receipt() != null
+                        && (report.receipt().length() > 100 || outcome != CollectionOutcome.SUCCEEDED))) {
+            throw mismatch(c.id());
+        }
+        boolean rejected = outcome == CollectionOutcome.REJECTED;
+        if (c.status() != Status.PENDING || c.providerRequestId() == null) {
+            try {
+                jdbc.sql("""
+                        UPDATE mobilemoney_collection SET provider_request_id = :request, status = :status,
+                            updated_at = :now WHERE id = :id
+                        """).param("request", requestId).param("status", rejected ? "REJECTED" : "PENDING")
+                        .param("now", Timestamp.from(clock.instant())).param("id", c.id()).update();
+            } catch (DuplicateKeyException duplicate) {
+                throw mismatch(c.id());
+            }
+        }
+        var updated = byId(c.id(), null, false);
+        return switch (outcome) {
+            case PENDING, REJECTED -> result(updated, false);
+            case SUCCEEDED, FAILED -> settle(updated, outcome == CollectionOutcome.SUCCEEDED, report.receipt());
+        };
+    }
+
+    private DomainException.Conflict mismatch(UUID id) {
+        telemetry.collectionResultMismatch(id, "collection_result_mismatch");
+        return new DomainException.Conflict("collection_result_mismatch", "Result does not match the collection");
+    }
 
     /** The owner's top-ups, newest first, including pending, rejected and failed ones. */
     Page<CollectionView> history(String owner, Page.Query q) {
@@ -131,36 +199,47 @@ class CollectionService {
 
     /** Trusted adapter entry point. A real adapter must authenticate and validate the provider before calling. */
     Result complete(UUID id, String providerRequestId, long amountMinor, String currency, boolean success, String receipt) {
+        String provider = gateway.provider();
         return tx.execute(s -> {
             Collection c = byId(id, null, true);
-            if (!c.provider().equals(gateway.provider()) || c.providerRequestId() == null
+            if (!c.provider().equals(provider) || c.providerRequestId() == null
                     || !c.providerRequestId().equals(providerRequestId) || c.amountMinor() != amountMinor
                     || !c.currency().equals(currency)) {
-                telemetry.collectionResultMismatch(id, "collection_result_mismatch");
-                throw new DomainException.Conflict("collection_result_mismatch", "Result does not match the collection");
+                throw mismatch(id);
             }
-            if (success && (receipt == null || receipt.isBlank())) {
-                throw new DomainException.RuleViolation("missing_receipt", "A successful collection requires a provider receipt");
-            }
-            boolean changed = CollectionState.requireResult(c.status(), success);
-            if (!changed) {
-                if (success && !receipt.equals(c.providerReceipt())) {
-                    telemetry.collectionResultMismatch(id, "receipt_differs");
-                    throw new DomainException.Conflict("collection_result_mismatch", "Receipt differs from the recorded result");
-                }
-                return result(c, true);
-            }
-            UUID journalId = success ? wallets.deposit(c.owner(), Money.of(c.amountMinor(), c.currency()),
-                    "mobilemoney:collection:" + id).journalId() : null;
-            jdbc.sql("""
-                    UPDATE mobilemoney_collection SET status = :status, provider_receipt = :receipt,
-                      journal_id = :journal, updated_at = :now WHERE id = :id
-                    """).param("status", (success ? Status.COMPLETED : Status.FAILED).name()).param("receipt", success ? receipt : null)
-                    .param("journal", journalId).param("now", Timestamp.from(Instant.now(clock))).param("id", id).update();
-            telemetry.collectionSettled(id, c.provider(), success, journalId, c.amountMinor(), c.currency());
-            events.publishEvent(new TopUpSettled(id, c.owner(), c.amountMinor(), c.currency(), success, Instant.now(clock)));
-            return result(byId(id, null, false), false);
+            return settle(c, success, receipt);
         });
+    }
+
+    private Result settle(Collection c, boolean success, String receipt) {
+        UUID id = c.id();
+        if (success && (receipt == null || receipt.isBlank())) {
+            throw new DomainException.RuleViolation("missing_receipt",
+                    "A successful collection requires a provider receipt");
+        }
+        if (!CollectionState.requireResult(c.status(), success)) {
+            if (success && !receipt.equals(c.providerReceipt())) {
+                telemetry.collectionResultMismatch(id, "receipt_differs");
+                throw new DomainException.Conflict("collection_result_mismatch",
+                        "Receipt differs from the recorded result");
+            }
+            return result(c, true);
+        }
+        UUID journalId = null;
+        if (success) {
+            ProviderReceipts.requireUnused(jdbc, c.provider(), receipt);
+            journalId = wallets.deposit(c.owner(), Money.of(c.amountMinor(), c.currency()),
+                    "mobilemoney:collection:" + id).journalId();
+        }
+        jdbc.sql("""
+                UPDATE mobilemoney_collection SET status = :status, provider_receipt = :receipt,
+                  journal_id = :journal, updated_at = :now WHERE id = :id
+                """).param("status", (success ? Status.COMPLETED : Status.FAILED).name())
+                .param("receipt", success ? receipt : null).param("journal", journalId)
+                .param("now", Timestamp.from(clock.instant())).param("id", id).update();
+        telemetry.collectionSettled(id, c.provider(), success, journalId, c.amountMinor(), c.currency());
+        events.publishEvent(new TopUpSettled(id, c.owner(), c.amountMinor(), c.currency(), success, clock.instant()));
+        return result(byId(id, null, false), false);
     }
 
     private void markUnknown(UUID id) {

@@ -56,7 +56,7 @@ No cycles; `ModularityTests` fails the build if that ever changes.
 | insights | `insight_transaction` | `InsightsApi` | Projection + batch LLM categorisation |
 | assistant | `vector_store` (Spring AI) | REST only | RAG + read-only tools + chat memory |
 | agent | `agent` | `AgentApi` | Agent → sub-agent tree, float wallets, recursive CTE lineage/subtree |
-| mobilemoney | `mobilemoney_collection`, `mobilemoney_expected_payment`, `mobilemoney_provider_transaction`, `mobilemoney_suspense_item` | `MobileMoneyGateway` | Simulated wallet collection lifecycle, manual evidence comparison and suspense for unattributed collections; no real provider integration |
+| mobilemoney | `mobilemoney_collection`, `mobilemoney_simulated_collection`, `mobilemoney_expected_payment`, `mobilemoney_provider_transaction`, `mobilemoney_suspense_item` | `MobileMoneyGateway` | Simulated wallet collections and status recovery, manual evidence comparison and suspense; no real provider integration |
 | lending | `lending_*` | `LendingQueries`, `LendingEvents` | Products, credit scorecard, approval saga, schedules, repayment waterfall, commissions, end-of-day job, PAR |
 | notification | `notification_message` | REST only | Event-driven in-app lending inbox; no SMS delivery |
 | search | OpenSearch indices `kibetipay-transfers`, `kibetipay-loans` (aliases → `-v1`) | REST only | Read model fed by events. Opt-in (`app.search.enabled`); see §9 |
@@ -117,6 +117,11 @@ Risk scoring (which may call a model) runs before settlement, outside any transa
   `wallet_journal.reference` unique.
 - Deposits debit a `SYSTEM` float account, so total money in the system always sums to zero.
   Reconciliation query: `SELECT sum(CASE direction WHEN 'CREDIT' THEN amount_minor ELSE -amount_minor END) FROM wallet_ledger_entry` must be 0.
+- [Collection recovery](specs/006-provider-timeout-recovery.md) queries the provider by the UUID
+  committed before submission. The attempt reservation commits before the call. A callback or
+  confirmed inquiry locks the collection, then a successful result locks the provider receipt
+  before posting. Suspense takes the same receipt lock after locking its statement line. Both
+  paths check for a previous booking in a fresh statement after acquiring the lock.
 - Money that reaches the provider account but cannot be attributed to a customer is credited to a
   `system:suspense` account (from the float), never guessed onto a wallet. It is cleared to the right
   wallet once identified, so its balance equals the open suspense items and should trend to zero.

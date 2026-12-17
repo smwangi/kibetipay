@@ -3,7 +3,6 @@ package com.samwan.kibetipay.mobilemoney.internal;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -21,7 +20,7 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li>{@code kibetipay.mobilemoney.collections.unresolved{state=unknown}}: the provider call's
  *       outcome is unknown. The customer may have been charged; never resubmit automatically.</li>
- *   <li>{@code ...{state=stuck}}: submitted or pending longer than {@link #STUCK_AFTER} with no
+ *   <li>{@code ...{state=stuck}}: submitted or pending longer than {@link CollectionRecovery#STUCK_AFTER} with no
  *       provider result.</li>
  *   <li>{@code kibetipay.reconciliation.mismatches{scope=mobilemoney,check=...}}: statement lines
  *       that disagree with an expected payment, or match none and are not yet in suspense.</li>
@@ -32,7 +31,6 @@ import org.springframework.stereotype.Component;
 class MobileMoneyReconciliationMetrics {
 
     private static final Logger log = LoggerFactory.getLogger(MobileMoneyReconciliationMetrics.class);
-    static final Duration STUCK_AFTER = Duration.ofMinutes(30);
 
     private final JdbcClient jdbc;
     private final Clock clock;
@@ -54,7 +52,7 @@ class MobileMoneyReconciliationMetrics {
     @Scheduled(fixedDelayString = "${app.reconciliation.interval:PT5M}", initialDelayString = "PT40S")
     void refresh() {
         try {
-            var stuckBefore = java.sql.Timestamp.from(Instant.now(clock).minus(STUCK_AFTER));
+            var stuckBefore = java.sql.Timestamp.from(Instant.now(clock).minus(CollectionRecovery.STUCK_AFTER));
             set("unknown", jdbc.sql("SELECT count(*) FROM mobilemoney_collection WHERE status = 'UNKNOWN'")
                     .query(Long.class).single());
             set("stuck", jdbc.sql("""

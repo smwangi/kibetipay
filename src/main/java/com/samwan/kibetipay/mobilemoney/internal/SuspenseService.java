@@ -95,15 +95,7 @@ class SuspenseService {
                 throw new DomainException.RuleViolation("provider_transaction_matched",
                         "The transaction matches an expected payment; resolve it through that payment, not suspense");
             }
-            boolean credited = jdbc.sql("""
-                    SELECT count(*) FROM mobilemoney_collection
-                    WHERE provider = :provider AND provider_receipt = :receipt AND status = 'COMPLETED'
-                    """).param("provider", p.provider()).param("receipt", p.providerReference())
-                    .query(Long.class).single() > 0;
-            if (credited) {
-                throw new DomainException.Conflict("already_credited",
-                        "A completed collection already credited this provider receipt");
-            }
+            ProviderReceipts.requireUnused(jdbc, p.provider(), p.providerReference());
 
             Money amount = Money.of(p.amountMinor(), p.currency());
             UUID journalId = wallets.postJournal(new JournalRequest("mobilemoney:suspense:open:" + p.id(), KIND_OPEN,

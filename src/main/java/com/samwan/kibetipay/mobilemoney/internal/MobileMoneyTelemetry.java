@@ -5,7 +5,10 @@ import com.samwan.kibetipay.shared.observability.AfterCommit;
 import com.samwan.kibetipay.shared.observability.TraceOutcome;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,16 +56,16 @@ class MobileMoneyTelemetry {
      * Times one call to the provider. The outcome is decided by the caller after inspecting the
      * response, so a successful HTTP call with a bad payload is still recorded as unknown.
      */
-    <T> T timeCall(String provider, String operation, Supplier<T> call, java.util.function.Function<T, CallOutcome> classify) {
+    <T> T timeCall(String provider, String operation, Supplier<T> call, Function<T, String> classify) {
         Timer.Sample sample = Timer.start(metrics);
-        CallOutcome outcome = CallOutcome.ERROR;
+        String outcome = CallOutcome.ERROR.tag;
         try {
             T response = call.get();
             outcome = classify.apply(response);
             return response;
         } finally {
             sample.stop(metrics.timer("kibetipay.external.request.duration",
-                    "provider", provider, "operation", operation, "outcome", outcome.tag));
+                    "provider", provider, "operation", operation, "outcome", outcome));
         }
     }
 
@@ -168,7 +171,15 @@ class MobileMoneyTelemetry {
                 || response.providerRequestId().isBlank() || response.status() == null) {
             return CallOutcome.INVALID_RESPONSE;
         }
+
         return response.status() == MobileMoneyGateway.Status.ACCEPTED ? CallOutcome.ACCEPTED : CallOutcome.REJECTED;
+    }
+
+    static String statusOutcome(Optional<MobileMoneyGateway.CollectionReport> response) {
+        if (response == null || (response.isPresent() && response.get().outcome() == null)) {
+            return CallOutcome.INVALID_RESPONSE.tag;
+        }
+        return response.map(r -> r.outcome().name().toLowerCase(Locale.ROOT)).orElse("not_found");
     }
 
     private static LoggingEventBuilder event(LoggingEventBuilder builder, String event, UUID collectionId) {
