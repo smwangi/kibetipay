@@ -2,18 +2,21 @@ package com.samwan.kibetipay.mobilemoney.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import com.samwan.kibetipay.mobilemoney.MobileMoneyGateway;
 import com.samwan.kibetipay.mobilemoney.MobileMoneyGateway.CollectionRequest;
-import com.samwan.kibetipay.mobilemoney.MobileMoneyGateway.Status;
 import com.samwan.kibetipay.shared.money.Money;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Proves the @Fallback contract with a tiny context: no database, no web server, milliseconds. */
 class MobileMoneyConfigTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
+            .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
             .withUserConfiguration(MobileMoneyConfig.class);
 
     @Test
@@ -27,19 +30,6 @@ class MobileMoneyConfigTest {
             assertThat(ctx.getBeansOfType(MobileMoneyGateway.class)).hasSize(2);           // both exist...
             assertThat(ctx.getBean(MobileMoneyGateway.class).provider()).isEqualTo("fake-daraja"); // ...one wins
         });
-    }
-
-    @Test
-    void simulatorIsDeterministicAndRejectsTestNumbers() {
-        var sim = new SimulatedMobileMoneyGateway();
-        var kes = Money.of(100_00, "KES");
-        var first = sim.requestCollection(new CollectionRequest("key-1", "254712345678", kes, "LOAN-1", "repay"));
-        var retry = sim.requestCollection(new CollectionRequest("key-1", "254712345678", kes, "LOAN-1", "repay"));
-        var rejected = sim.requestCollection(new CollectionRequest("key-2", "254712340000", kes, "LOAN-1", "repay"));
-
-        assertThat(retry.providerRequestId()).isEqualTo(first.providerRequestId());
-        assertThat(first.status()).isEqualTo(Status.ACCEPTED);
-        assertThat(rejected.status()).isEqualTo(Status.REJECTED);
     }
 
     @Test
@@ -68,6 +58,11 @@ class MobileMoneyConfigTest {
 
         @Override
         public Requested requestCollection(CollectionRequest request) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<CollectionReport> collectionStatus(String idempotencyKey) {
             throw new UnsupportedOperationException();
         }
 

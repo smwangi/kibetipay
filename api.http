@@ -246,6 +246,22 @@ GET {{base}}/api/admin/search/loans?borrower=alice
 Authorization: Basic admin admin-dev
 
 
+### Simulate a lost acknowledgement (dev): UNKNOWN, then success on status check
+POST {{base}}/api/mobile-money/collections
+Authorization: Basic alice alice-dev
+Idempotency-Key: timeout-demo-001
+Content-Type: application/json
+
+{ "msisdn": "254700000001", "amount": 100.00 }
+
+### Unresolved collections (admin). Next page: ?after=<last UUID>
+GET {{base}}/api/admin/mobile-money/collections/unresolved
+Authorization: Basic admin admin-dev
+
+### Copy the collection id from the submission. Checks status without resending the prompt.
+POST {{base}}/api/admin/mobile-money/collections/{{collectionId}}/check
+Authorization: Basic admin admin-dev
+
 ### ===================== Mobile money: suspense (admin) =====================
 ### Import a provider statement line that names no expected payment (shows as UNMATCHED_PROVIDER)
 POST {{base}}/api/admin/mobile-money/provider-transactions

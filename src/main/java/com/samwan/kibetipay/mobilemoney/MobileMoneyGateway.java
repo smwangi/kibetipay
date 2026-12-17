@@ -2,14 +2,15 @@ package com.samwan.kibetipay.mobilemoney;
 
 import com.samwan.kibetipay.shared.money.Money;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Port (hexagonal architecture) to a mobile-money provider. The rest of the system talks to this
  * interface only; M-Pesa Daraja, Airtel Money or a simulator are adapters behind it.
  *
  * <p>Both operations are ASYNCHRONOUS at the provider: "ACCEPTED" means the provider took the
- * request, not that money moved. The final result arrives later on a callback (webhook), and only
- * then may the ledger be posted. Confusing the two is the classic mobile-money integration bug.
+ * request, not that money moved. Only a confirmed result from a callback or status inquiry
+ * may settle a collection.
  */
 public interface MobileMoneyGateway {
 
@@ -18,6 +19,14 @@ public interface MobileMoneyGateway {
 
     /** Collection: prompt the customer's phone to approve a payment (M-Pesa STK push). */
     Requested requestCollection(CollectionRequest request);
+
+    /** Read only, by our original request key. No record is inconclusive, never permission to resubmit. */
+    Optional<CollectionReport> collectionStatus(String idempotencyKey);
+
+    enum CollectionOutcome { PENDING, REJECTED, SUCCEEDED, FAILED }
+
+    record CollectionReport(String provider, String idempotencyKey, String providerRequestId,
+                            Money amount, CollectionOutcome outcome, String receipt) {}
 
     /** Disbursement: send money to a phone (M-Pesa B2C), e.g. a loan payout. */
     Requested requestPayout(PayoutRequest request);

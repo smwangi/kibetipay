@@ -4,6 +4,8 @@ import com.samwan.kibetipay.mobilemoney.MobileMoneyGateway;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Fallback;
+import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * The simulator is registered as a fallback. When the Daraja adapter is built (next integration
@@ -25,7 +27,7 @@ class MobileMoneyConfig {
 
     @Bean
     @Fallback
-    MobileMoneyGateway simulatedMobileMoneyGateway() {
-        return new SimulatedMobileMoneyGateway();
+    MobileMoneyGateway simulatedMobileMoneyGateway(JdbcClient jdbc, Environment environment) {
+        return new SimulatedMobileMoneyGateway(jdbc, environment.matchesProfiles("(dev | test) & !prod"));
     }
 }

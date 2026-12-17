@@ -1,18 +1,51 @@
 # Mobile money and reconciliation
 
-[MobileMoneyGateway](MobileMoneyGateway.java) defines asynchronous collection and payout requests. The fallback `SimulatedMobileMoneyGateway` produces deterministic simulated provider request IDs; no actual payment is sent. `ACCEPTED` is a request acknowledgement, not proof of settlement. The project does not yet provide a real Daraja adapter, authenticated provider callbacks or provider status queries.
+[MobileMoneyGateway](MobileMoneyGateway.java) defines asynchronous collection and payout requests and read-only collection status queries. The fallback `SimulatedMobileMoneyGateway` produces deterministic simulated provider request IDs; no actual payment is sent. `ACCEPTED` is a request acknowledgement, not proof of settlement. There is no real Daraja adapter or authenticated provider callback.
 
 ## Wallet collection lifecycle
 
 `POST /api/mobile-money/collections` accepts `{"msisdn":"254712345678","amount":100.00}` and an `Idempotency-Key` of 8–64 letters, digits or hyphens. The number is 8–15 international digits without the leading plus; individual provider adapters must impose any narrower country or network rules. The simulator does not establish that a payment provider is available in a country. The authenticated user must have a wallet. The endpoint returns a collection ID, provider request ID when known, and status; `GET /api/mobile-money/collections/{id}` is scoped to the owner, and `GET /api/mobile-money/collections` pages through the owner's top-ups (same `limit`/`cursor`/`from`/`to` parameters as the statement) with the phone number masked. A final provider result publishes `MobileMoneyEvents.TopUpSettled` in the same transaction; the notification module turns it into an inbox message, which matters for failures because they leave no ledger entry. Reusing a key with different amount, currency or phone number produces a conflict.
 
-The service commits `SUBMITTING` before calling the gateway. An accepted request becomes `PENDING`, a rejected request becomes `REJECTED`, and an exception or malformed response becomes `UNKNOWN`. A crash during submission may leave `SUBMITTING`. Neither uncertain state is automatically resubmitted: the provider might already have accepted the payment. Operators must investigate; automated recovery and a resolution API are not yet implemented.
+The service commits `SUBMITTING` before calling the gateway. An accepted request becomes `PENDING`, a rejected request becomes `REJECTED`, and an exception or malformed response becomes `UNKNOWN`. A crash during submission may leave `SUBMITTING`. Recovery checks status without sending another prompt.
 
 A matching successful provider result must include the request ID, amount, currency and receipt. Processing locks the collection, checks the result and credits the wallet in the same database transaction as marking the collection `COMPLETED`; an identical result replay does not credit twice. A failed result is marked `FAILED`. Conflicting terminal results are rejected. The receipt is unique per provider. The service entry point is internal: any future real adapter must authenticate the callback and translate provider outcomes before invoking it. No public provider callback is included.
 
 For local development only, `POST /api/admin/mobile-money/simulator/collections/{id}/result` simulates a result. It requires the `dev` profile, the simulator gateway and an authenticated administrator. Its body is `{"providerRequestId":"...","amountMinor":10000,"currency":"KES","success":true,"receipt":"test-receipt"}`. Never treat this endpoint or the simulator as proof that funds were received. The existing direct wallet deposit endpoint is also a development shortcut.
 
-`V7__mobilemoney_collections.sql` creates the collection table. This initial lifecycle covers wallet collections only; payout reservations, real callback verification, provider status queries and automatic reconciliation remain outstanding. Collections left `UNKNOWN` or `SUBMITTING` have not posted to the ledger, so they need investigation, not suspense.
+## Collection recovery
+
+The collection UUID is the original provider idempotency key, distinct from the customer's key.
+V18 adds a durable check budget to the V7 collection table and stores simulator evidence separately
+without phone numbers. No evidence is manufactured for previous requests. The scheduler checks
+`UNKNOWN` on the next pass and `SUBMITTING` or `PENDING` after 30 minutes without a status change.
+It runs every five minutes, reserving at most 50 checks per pass with `FOR UPDATE SKIP LOCKED`.
+Each reservation commits before the query. Even across restarts or competing workers, each collection
+gets at most three automatic attempts, at least five minutes apart. A crash can consume a reservation.
+
+| Admin operation | Behavior |
+| --- | --- |
+| `GET /api/admin/mobile-money/collections/unresolved` | Up to 50 nonterminal collections ordered by UUID. Use `?after=<last-id>` for the next page. Includes automatic check count, last reservation time and `exhausted`. |
+| `POST /api/admin/mobile-money/collections/{id}/check` | No body. Query the original provider even after exhaustion. Does not reset or consume the automatic budget. Returns the collection result; terminal results replay locally. |
+
+Matching provider evidence can recover a missing request ID. `PENDING` is not a credit. Rejection
+ends submission; confirmed failure settles without a deposit. Success requires a matching amount,
+currency, request identity and receipt. The receipt cannot already be booked to another collection
+or suspense. A late reply cannot overwrite a terminal result. A missing provider record or outage
+leaves the collection unresolved (503); mismatches are refused (409) and a missing receipt is invalid
+(422). Investigate exhausted items, then check again. Never issue a new prompt to resolve uncertainty.
+
+Dev and test only (never with `prod`): use these exact simulator numbers to exercise recovery.
+
+| Number | Submission | Provider status |
+| --- | --- | --- |
+| `254700000001` | Lost acknowledgement | Success with receipt |
+| `254700000002` | Lost acknowledgement | Failed |
+| `254700000003` | Lost acknowledgement | Pending; recover the request ID before simulating a callback |
+| `254700000004` | Accepted, missing callback | Success with receipt |
+
+Numbers ending in `0000` still simulate rejection. Ordinary accepted requests remain pending
+until a simulated callback. Status inquiry is independent of manual statement comparison below.
+No automatic payout or suspense handling is implied.
 
 ## Manual evidence comparison
 

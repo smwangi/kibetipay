@@ -10,7 +10,11 @@ final class CollectionState {
         UNKNOWN,
         REJECTED,
         COMPLETED,
-        FAILED
+        FAILED;
+
+        boolean terminal() {
+            return this == COMPLETED || this == FAILED || this == REJECTED;
+        }
     }
     private CollectionState() {}
 
