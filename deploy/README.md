@@ -43,14 +43,8 @@ docker compose -f deploy/compose.yaml logs -f api        # ECS JSON logs, one ev
 docker compose -f deploy/compose.yaml down               # stop; data stays in the pgdata volume
 ```
 
-**Backups.** The ledger lives in the `kibetipay-deploy_pgdata` volume. Take a dump before upgrading:
-
-```bash
-docker compose -f deploy/compose.yaml exec -T postgres pg_dump -U kibetipay -Fc kibetipay > kibetipay-$(date +%F).dump
-```
-
-Restore it into an empty database with `pg_restore`. Rolling back the code doesn't roll back the
-schema: Flyway migrations only move forward.
+**Backups.** [Enable verified daily backups](#verified-local-backups) and run one before each
+upgrade. Rolling back code doesn't roll back Flyway migrations.
 
 **Upgrades.** Pull, then `up -d --build`. The API runs pending Flyway migrations on start, and the web app
 waits for the API's readiness check.
@@ -78,6 +72,89 @@ an admin can trigger a run from inside the network:
 ```bash
 docker compose -f deploy/compose.yaml exec web node -e "fetch('http://api:8080/api/admin/ledger/reconciliation',{method:'POST',headers:{Authorization:'Basic '+Buffer.from(process.argv[1]).toString('base64')}}).then(r=>r.text()).then(console.log)" 'admin:<password>'
 ```
+
+## Verified local backups
+
+Opt-in, for this single-host sandbox only. From the repository root, use Bash, Docker Compose v2,
+OpenSSL and `shasum`. Allow disk for the archives **and** another database, plus 512 MB of
+memory for the verifier. Use an encrypted local disk, outside the checkout and `pgdata`.
+The dump contains all PostgreSQL data (including event publications), **not** database roles,
+deployment secrets, images or OpenSearch. Keep configuration and release versions separately.
+SHA-256 detects damage; it doesn't authenticate an archive. Restore only trusted sets.
+The [CI rehearsal](../.github/workflows/backup.yml) uses only synthetic data on PRs, pushes
+to master, weekly and on demand. It does not back up the deployment.
+
+```bash
+.github/scripts/rehearse-backup.sh   # optional CI drill; synthetic containers only, no deploy/.env
+store="$HOME/.local/share/kibetipay/backups"
+deploy/backup.sh backup "$store"    # running deployment; creates a private 0700 directory
+deploy/backup.sh verify "$store/<set-name>"  # recheck any published set; no pruning
+```
+
+`backup` finds the running Compose `postgres` and runs only `pg_dump` there. For an isolated
+integration drill, use `deploy/backup.sh backup "$drill_store" "$synthetic_container_id"`
+with a **separate** directory and the full ID of the disposable source (database/user
+`kibetipay`). No command accepts a restore target. Each verification checks the manifest,
+streams the custom dump to a fresh, network-disabled pgvector PG17 container and runs
+[read-only reconciliation](verify-backup.sql). The container and its anonymous volume are
+removed before publication. Only a successful run publishes a complete directory by rename
+and expires owned, checksum-valid sets older than seven days by UTC snapshot time.
+Do not rename sets or add files. Copy any hold to another protected location.
+
+**Schedule.** After a successful manual run, adapt these lines in the deployment user's
+crontab for daily 02:00 local time. Nothing installs or enables this automatically. Use the
+same local Docker context/socket and executable paths as the manual run (add your Docker
+bin directory to `PATH` if necessary). Remove the job to pause; verification still works.
+
+```cron
+PATH=/usr/local/bin:/usr/bin:/bin
+MAILTO=operator@example.invalid
+0 2 * * * cd /absolute/path/to/kibetipay && deploy/backup.sh backup "$HOME/.local/share/kibetipay/backups"
+```
+
+Configure working cron mail or a monitored job runner. Alert on any nonzero exit and
+independently on no `Verified and published` heartbeat within 25 hours (including a sleeping
+host or stopped cron). Investigate Docker, space, permissions, and the failed stage. Dump,
+checksum, restore and ledger failures leave earlier sets untouched. Preserve suspect sets;
+investigate ledger discrepancies before retrying, never edit ledger history. After an abrupt
+host failure, first confirm no job is active; quarantine any `.backup.lock` outside the store
+and inspect orphan containers before removing only a confirmed failed verifier. Rerun manually.
+
+### Recovery drill and cutover
+
+Target RPO: 24 hours with successful daily runs. Target RTO: 60 minutes for a small local book;
+time a full drill on representative synthetic data, including application readiness and checks.
+These are objectives, not guarantees. Missed jobs increase loss; host/disk loss can destroy **all**
+local copies. No point-in-time or off-host recovery.
+
+1. Pause backups, stop all writers and preserve the old volume. Select the last known-good set,
+   note its UTC snapshot and the potentially lost writes since then. Use the matching release,
+   Compose configuration and operating currency. Never replay uncertain payments blindly.
+2. Restore to a **new** Compose project only; never use `--clean`, reuse a project/volume or
+   run `down -v` on the deployment. Run this block from the repository root with `archive`
+   set to the full directory of the chosen set. Save the printed project name.
+
+```bash
+(
+  set -eu
+  deploy/backup.sh verify "${archive:?select a trusted backup set}"
+  project="kibetipay-recovery-$(openssl rand -hex 12)"
+  echo "Recovery project: $project"
+  recovery() { docker compose -p "$project" -f deploy/compose.yaml "$@"; }
+  recovery up -d --wait postgres
+  recovery exec -T postgres pg_restore -U kibetipay -d kibetipay --no-owner --no-privileges \
+      --exit-on-error --single-transaction < "$archive/database.dump"
+  recovery exec -T postgres psql -XqAt -U kibetipay -d kibetipay -v ON_ERROR_STOP=1 < deploy/verify-backup.sql
+)
+```
+
+3. On any failure keep the recovery project offline and try an earlier set in a **different**
+   new project. On success compare journal counts and expected transfers against known records.
+   Keep old writers stopped. Start the matching API in the recovery project only after reviewing
+   pending jobs and outbox redelivery. Check readiness and admin reconciliation before starting
+   the web service. Use `docker compose -p <saved-project> -f deploy/compose.yaml` consistently
+   and set `COMPOSE_PROJECT_NAME` in the backup job to the new project before resuming it.
+   Verify a new backup and record actual recovery time and data loss.
 
 ## Memory
 
