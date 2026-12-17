@@ -15,7 +15,7 @@ cleanup() {
         docker rm -fv "$target" >/dev/null || result=1
     fi
     if [[ -n $candidate ]]; then
-        rm -f "$candidate/database.dump" "$candidate/verified.sha256" || result=1
+        rm -f "$candidate/database.dump" "$candidate/verified.sha256" "$candidate/restore.ok" || result=1
         rmdir "$candidate" || result=1
     fi
     if [[ -n $lock ]]; then
@@ -42,14 +42,14 @@ valid_set() {
 }
 
 verify() {
-    local dir=$1 id
+    local dir=$1 nonce
     valid_set "$dir" || fail "invalid backup set or SHA-256 mismatch"
     # pg17 creates its own anonymous volume. No shared mounts, ports, credentials or network.
-    id=$(docker run -d --rm --network none --memory 512m \
+    nonce=$(openssl rand -hex 16)
+    target="kibetipay-verifier-$nonce"
+    docker run -d --rm --name "$target" --network none --memory 512m \
         -e POSTGRES_USER=kibetipay -e POSTGRES_DB=kibetipay -e POSTGRES_HOST_AUTH_METHOD=trust \
-        pgvector/pgvector:pg17)
-    [[ $id =~ ^[0-9a-f]{64}$ ]] || fail "missing verification container ID"
-    target=$id
+        pgvector/pgvector:pg17 >/dev/null
     # Only the final server listens on TCP, not the entrypoint's bootstrap server.
     for ((i=0; i<60; i++)); do
         if docker exec "$target" pg_isready -h 127.0.0.1 -U kibetipay -d kibetipay >/dev/null; then
@@ -66,17 +66,34 @@ verify() {
     target=''
 }
 
+flush() {
+    python3 - "$@" <<'PY'
+import os
+import sys
+
+for path in sys.argv[1:]:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+PY
+}
+
 prune() {
-    local root=$1 cutoff dir files
+    local root=$1 cutoff dir files record
     cutoff=$(date -u -v-7d +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -d '7 days ago' +%Y%m%dT%H%M%SZ)
     shopt -s nullglob dotglob
     for dir in "$root"/kibetipay-*; do
         [[ ${dir##*/} =~ $pattern && ${BASH_REMATCH[1]} < $cutoff ]] || continue
         [[ -d $dir && ! -L $dir ]] || continue
         files=("$dir"/*)
-        (( ${#files[@]} == 2 )) || continue
+        (( ${#files[@]} == 3 )) || continue
+        record=$dir/restore.ok
+        [[ -f $record && -O $record && ! -L $record ]] || continue
         valid_set "$dir" || continue
-        rm "$dir/database.dump" "$dir/verified.sha256"
+        cmp -s "$record" "$dir/verified.sha256" || continue
+        rm "$dir/database.dump" "$dir/verified.sha256" "$record"
         rmdir "$dir"
     done
 }
@@ -109,8 +126,11 @@ docker exec "$source_id" pg_dump -w -U kibetipay -Fc --lock-wait-timeout=30s kib
     > "$candidate/database.dump" 2>/dev/null || fail "pg_dump"
 manifest "$candidate" > "$candidate/verified.sha256"
 verify "$candidate"
+cp "$candidate/verified.sha256" "$candidate/restore.ok"
+flush "$candidate/database.dump" "$candidate/verified.sha256" "$candidate/restore.ok" "$candidate"
 [[ ! -e $root/$name && ! -L $root/$name ]] || fail "backup already exists"
 mv "$candidate" "$root/$name"
 candidate=''
+flush "$root" "$lock"
 prune "$root"
 echo "Verified and published $root/$name"

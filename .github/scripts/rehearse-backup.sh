@@ -15,7 +15,7 @@ cleanup() {
         if [[ -L $dir ]]; then
             rm "$dir"
         elif [[ -d $dir ]]; then
-            rm -f "$dir/database.dump" "$dir/verified.sha256" "$dir/updated"
+            rm -f "$dir/database.dump" "$dir/verified.sha256" "$dir/restore.ok" "$dir/updated"
             rmdir "$dir"
         fi
     done
@@ -69,11 +69,13 @@ sets=("$root"/kibetipay-*)
 first=${sets[0]}
 deploy/backup.sh verify "$first" | grep 'journals=1 entries=2'
 
-# Age a known-good set and bind its manifest to the older name, without changing host time.
+# Age a known-good set and bind both records to the older name, without changing host time.
 old=$root/kibetipay-20000101T000000Z-1111111111111111
 mv "$first" "$old"
-sed "s/${first##*/}/${old##*/}/" "$old/verified.sha256" > "$old/updated"
-mv "$old/updated" "$old/verified.sha256"
+for record in verified.sha256 restore.ok; do
+    sed "s/${first##*/}/${old##*/}/" "$old/$record" > "$old/updated"
+    mv "$old/updated" "$old/$record"
+done
 unverified=$root/kibetipay-20000101T000000Z-2222222222222222
 mkdir "$unverified"
 echo invalid > "$unverified/database.dump"
@@ -81,7 +83,6 @@ cp "$old/verified.sha256" "$unverified/verified.sha256"
 reject SHA-256 verify "$unverified"
 (cd "$root" && shasum -a 256 "${unverified##*/}/database.dump") > "$unverified/verified.sha256"
 reject pg_restore verify "$unverified"
-rm "$unverified/verified.sha256"
 echo unrelated > "$root/other.dump"
 ln -s "${unverified##*/}" "$root/kibetipay-20000101T000000Z-3333333333333333"
 
@@ -97,6 +98,7 @@ sets=("$root"/kibetipay-*)
 [[ ${#sets[@]} == 3 ]]
 deploy/backup.sh backup "$root" "$source_id"
 [[ ! -e $old && -f $unverified/database.dump && -f $root/other.dump ]]
+(cd "$root" && shasum -a 256 -c "${unverified##*/}/verified.sha256")
 [[ -L $root/kibetipay-20000101T000000Z-3333333333333333 ]]
 sql -c "INSERT INTO wallet_journal VALUES (gen_random_uuid(), 'empty', 'TRANSFER', now())"
 reject 'Invalid journal' backup "$root" "$source_id"

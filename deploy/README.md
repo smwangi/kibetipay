@@ -76,8 +76,9 @@ docker compose -f deploy/compose.yaml exec web node -e "fetch('http://api:8080/a
 ## Verified local backups
 
 Opt-in, for this single-host sandbox only. From the repository root, use Bash, Docker Compose v2,
-OpenSSL and `shasum`. Allow disk for the archives **and** another database, plus 512 MB of
-memory for the verifier. Use an encrypted local disk, outside the checkout and `pgdata`.
+OpenSSL, `shasum` and Python 3 for file and directory `fsync`. Allow disk for the archives
+**and** another database, plus 512 MB of memory for the verifier. Use an encrypted local
+disk, outside the checkout and `pgdata`.
 The dump contains all PostgreSQL data (including event publications), **not** database roles,
 deployment secrets, images or OpenSearch. Keep configuration and release versions separately.
 SHA-256 detects damage; it doesn't authenticate an archive. Restore only trusted sets.
@@ -97,8 +98,9 @@ with a **separate** directory and the full ID of the disposable source (database
 `kibetipay`). No command accepts a restore target. Each verification checks the manifest,
 streams the custom dump to a fresh, network-disabled pgvector PG17 container and runs
 [read-only reconciliation](verify-backup.sql). The container and its anonymous volume are
-removed before publication. Only a successful run publishes a complete directory by rename
-and expires owned, checksum-valid sets older than seven days by UTC snapshot time.
+removed before publication. The job flushes the set to disk, renames it and flushes both parent
+directories before expiring owned sets older than seven days by UTC snapshot time. Retention
+requires a valid checksum and a matching `restore.ok` record of successful verification.
 Do not rename sets or add files. Copy any hold to another protected location.
 
 **Schedule.** After a successful manual run, adapt these lines in the deployment user's
@@ -127,7 +129,9 @@ time a full drill on representative synthetic data, including application readin
 These are objectives, not guarantees. Missed jobs increase loss; host/disk loss can destroy **all**
 local copies. No point-in-time or off-host recovery.
 
-1. Pause backups, stop all writers and preserve the old volume. Select the last known-good set,
+1. Pause backups, stop all writers and preserve the old volume. Stop the old project's web
+   service (`docker compose -p <old-project> -f deploy/compose.yaml stop web`) to release
+   `WEB_PORT` before starting the restored web service. Select the last known-good set,
    note its UTC snapshot and the potentially lost writes since then. Use the matching release,
    Compose configuration and operating currency. Never replay uncertain payments blindly.
 2. Restore to a **new** Compose project only; never use `--clean`, reuse a project/volume or
@@ -142,6 +146,14 @@ local copies. No point-in-time or off-host recovery.
   echo "Recovery project: $project"
   recovery() { docker compose -p "$project" -f deploy/compose.yaml "$@"; }
   recovery up -d --wait postgres
+  # The temporary bootstrap server can pass the socket health check but does not listen on TCP.
+  for ((i=0; i<60; i++)); do
+    if recovery exec -T postgres pg_isready -h 127.0.0.1 -U kibetipay -d kibetipay >/dev/null; then
+      break
+    fi
+    sleep 1
+  done
+  (( i < 60 )) || { echo "Recovery database not ready" >&2; exit 1; }
   recovery exec -T postgres pg_restore -U kibetipay -d kibetipay --no-owner --no-privileges \
       --exit-on-error --single-transaction < "$archive/database.dump"
   recovery exec -T postgres psql -XqAt -U kibetipay -d kibetipay -v ON_ERROR_STOP=1 < deploy/verify-backup.sql
