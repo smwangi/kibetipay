@@ -165,6 +165,48 @@
           ]
         },
         {
+          "uid": "kp-loan-eod",
+          "title": "Loan end-of-day processing failed or stalled",
+          "condition": "B",
+          "for": "6m",
+          "noDataState": "NoData",
+          "execErrState": "Error",
+          "labels": {
+            "severity": "warning",
+            "service": "kibetipay"
+          },
+          "annotations": {
+            "summary": "Loan processing failed or the scheduler has not finished catch-up for 15 minutes",
+            "description": "Check GET /api/admin/lending/jobs/eod and loan.eod.failed logs. Fix the cause and retry the date; never delete the progress row.",
+            "dashboardUid": "kibetipay-ops"
+          },
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": { "from": 900, "to": 0 },
+              "datasourceUid": "prometheus",
+              "model": {
+                "refId": "A",
+                "expr": "(time() - max(kibetipay_lending_eod_last_catchup_seconds) > bool 900) + (sum(increase(kibetipay_lending_eod_runs_total{result=\"failed\"}[15m])) > bool 0)",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "B",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  { "evaluator": { "type": "gt", "params": [0] } }
+                ]
+              }
+            }
+          ]
+        },
+        {
           "uid": "kp-commission-failures",
           "title": "Commission posting failures",
           "condition": "B",

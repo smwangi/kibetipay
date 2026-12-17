@@ -55,6 +55,14 @@ schema: Flyway migrations only move forward.
 **Upgrades.** Pull, then `up -d --build`. The API runs pending Flyway migrations on start, and the web app
 waits for the API's readiness check.
 
+**Loan processing (V17).** Stop all old API workers before migrating. Review `LEGACY_REVIEW`
+dates via `GET /api/admin/lending/jobs/eod`; old claims do not prove that penalties were applied.
+Never delete a claim or checkpoint. For a failed run, correct the cause and let the next five-minute
+check resume it. To pause the scheduler, set `APP_LENDING_EODCRON: "-"` under the API service's
+`environment` in a Compose override and recreate the API container.
+Roll forward with a [checkpoint-aware worker](../docs/specs/004-resumable-loan-processing.md),
+not the old claim-only job.
+
 **Integrity.** The ledger reconciliation runs every 5 minutes. With the observability overlay its result
 is on the "KibetiPay · Operations" dashboard, and the alert rules are provisioned. Without the overlay,
 an admin can trigger a run from inside the network:

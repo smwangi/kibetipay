@@ -36,6 +36,24 @@ Agents see loan status and amounts, never credit scores or decision reasons. Age
 
 `/api/agents/me/portfolio` remains as the single network roll-up. Administrators use `/api/admin/lending/portfolio` and can fund the pool with `/api/admin/lending/pool/fund`.
 
-`LoanDailyJobs` runs at 00:30 Africa/Nairobi and can be invoked at `POST /api/admin/lending/jobs/eod?date=YYYY-MM-DD`. It marks overdue instalments, accrues capped daily penalties and defaults qualifying loans. A `lending_job_run` row prevents another run for the same date; the claim is written before the processing transactions, so an interrupted run can require operator investigation rather than assuming it can be replayed automatically. PAR30 reports outstanding principal associated with instalments overdue more than 30 days.
+PAR30 reports outstanding principal associated with instalments overdue more than 30 days.
+
+### End-of-day recovery
+
+Each business date becomes due at 00:30 Africa/Nairobi. Every five minutes `LoanDailyJobs` catches up
+oldest first. Only unpaid instalments strictly past due qualify. Daily penalties use unpaid principal
+at processing time and the offered rate, truncated to minor units and capped at instalment principal.
+The final daily penalty precedes default; defaulted loans accrue no more penalties. Paid loans stay closed.
+
+- `POST /api/admin/lending/jobs/eod?date=YYYY-MM-DD` catches up through the date (default today).
+  Only `dev` allows future dates. Counts describe the requested date, including earlier committed
+  steps on resume. `penalised` counts actual increases. A closed date returns `ran=false`.
+- `GET /api/admin/lending/jobs/eod` returns the latest 50 runs. Pass `?before=YYYY-MM-DD` for older
+  dates. V17 preserves existing claims as `LEGACY_REVIEW`, not verified completions. Investigate
+  them against historical records; do not delete claims or infer missing charges from zero counts.
+- Each `RUNNING` or `FAILED` date resumes after its last committed loan. The checkpoint, loan and
+  default event are atomic. Resolve the cause in `loan.eod.failed` logs and retry the same date or
+  wait for the next check. `COMPLETED` retains the previous failure count, time and exception type.
+  The Grafana rule watches `kibetipay.lending.eod.runs` and `kibetipay.lending.eod.last.catchup`.
 
 The `lending_*` tables are created in V3; V4 expands the open-loan index to cover DEFAULTED, and V6 adds offered loans, consent records and snapshots, V13 adds eligibility checks, V15 loan requests and V16 preferred agents. V6 preserves existing loan statuses and backfills snapshots from the current product; historical consent and original historical terms cannot be inferred. Previously applied or in-review loans retain their existing processing path. Receivables are tracked in lending tables rather than a complete chart of accounts. Waivers, provider reconciliation and full loan reversal workflows are not implemented. Calculator and consent tests cover core behavior; the wider integration tests need Docker.

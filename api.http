@@ -195,8 +195,12 @@ Authorization: Basic wanjiru wanjiru-dev
 GET {{base}}/api/agents/me/network
 Authorization: Basic wanjiru wanjiru-dev
 
-### Fast-forward: run end-of-day for a date 20 days ahead -> installments go OVERDUE, penalties accrue
-POST {{base}}/api/admin/lending/jobs/eod?date=2026-12-01
+### End-of-day history (optional ?before=YYYY-MM-DD)
+GET {{base}}/api/admin/lending/jobs/eod
+Authorization: Basic admin admin-dev
+
+### Catch up through today (optional ?date=YYYY-MM-DD; only dev may fast-forward)
+POST {{base}}/api/admin/lending/jobs/eod
 Authorization: Basic admin admin-dev
 
 ### Whole-book portfolio

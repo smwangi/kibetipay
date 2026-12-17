@@ -147,7 +147,7 @@ flowchart LR
     X --> ACT[ACTIVE + schedule]
     ACT -- wallet or agent cash --> W[Waterfall: penalty, fee, interest, principal]
     W --> C[Commission 60/40 up the lineage]
-    ACT -- EOD job --> O[OVERDUE + daily penalty] -- 90 days --> DEF[DEFAULTED]
+    ACT -- EOD job --> O[OVERDUE + capped daily penalty] -- over 90 days --> DEF[DEFAULTED]
 ```
 
 | Money event | Journal legs (every journal balances) |
@@ -167,9 +167,10 @@ Design decisions worth explaining in an interview:
   Automatic and reviewed disbursements lock the loan, then the originating agent via `AgentApi`, then
   reread outstanding principal on active and defaulted loans. The lock lasts through ledger posting
   and schedule creation. Principal repayments free capacity; a sub-agent's limit cannot exceed its parent's.
-- **End-of-day job** records a claim per business date (`lending_job_run`), accepts a past date, and uses
-  `@DynamicUpdate` so concurrent repayments cannot overwrite freshly accrued penalties.
-  The claim is committed before processing, so an interrupted run needs investigation before recovery.
+- **[Resumable end-of-day job](specs/004-resumable-loan-processing.md)** checks every five minutes for
+  dates due by 00:30 Nairobi time. It locks the date row, then the loan as repayments do. Each loan's
+  penalties, default event and cursor commit together. Workers resume the oldest unfinished date;
+  legacy claims require review and are never replayed automatically.
 - **PAR30** (portfolio at risk > 30 days) per agent subtree via recursive CTE: the health metric of a microfinance book.
 - **Simplification to revisit:** loans receivable are tracked in the lending tables, not as ledger accounts. A full
   chart of accounts (assets/liabilities/income/expense with normal balances) is a good next step.

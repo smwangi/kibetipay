@@ -73,7 +73,13 @@ class LendingAdminController {
         saga.decline(id, LendingTelemetry.DeclineReason.ANALYST, "analyst: " + body.reason());
     }
 
-    /** Run end-of-day for a business date (defaults to today). Handy for demos: "fast-forward" a loan into arrears. */
+    @GetMapping("/api/admin/lending/jobs/eod")
+    List<LoanJobRuns.Run> history(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+                                  LocalDate before) {
+        return jobs.history(before);
+    }
+
+    /** Catch up through a business date (defaults to today). Only dev may fast-forward. */
     @PostMapping("/api/admin/lending/jobs/eod")
     LoanDailyJobs.Result runEndOfDay(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
                                      LocalDate date) {
