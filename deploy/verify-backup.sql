@@ -1,5 +1,13 @@
 -- Run only on a disposable restore. Match LedgerReconciliation without logging account data.
 BEGIN READ ONLY;
+-- Resolve every required column even when the restored tables are empty.
+SELECT id, owner_id, currency, type, status, balance_minor, allow_negative, version, created_at
+FROM wallet_account LIMIT 0;
+SELECT id, reference, kind, created_at FROM wallet_journal LIMIT 0;
+SELECT id, journal_id, wallet_id, direction, amount_minor, currency, balance_after, created_at
+FROM wallet_ledger_entry LIMIT 0;
+SELECT singleton, currency FROM wallet_platform_currency LIMIT 0;
+
 DO $$
 BEGIN
     IF NOT EXISTS (

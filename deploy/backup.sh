@@ -14,7 +14,7 @@ cleanup() {
     if [[ -n $target ]]; then
         docker rm -fv "$target" >/dev/null || result=1
     fi
-    if [[ -n $candidate ]]; then
+    if [[ -d $candidate && ! -L $candidate ]]; then
         rm -f "$candidate/database.dump" "$candidate/verified.sha256" "$candidate/restore.ok" || result=1
         rmdir "$candidate" || result=1
     fi
@@ -111,8 +111,13 @@ mkdir -p "$root"
 [[ -d $root && -O $root && ! -L $root ]] || fail "directory must be owned and not a symlink"
 mode=$(stat -c %a "$root" 2>/dev/null || stat -f %Lp "$root")
 [[ $mode == 700 ]] || fail "directory must have mode 0700"
-mkdir "$root/.backup.lock" || fail "backup running or stale lock"
+# Let mkdir finish and record ownership before acting on cancellation.
+cancelled=0
+trap 'cancelled=1' HUP INT TERM
+(trap '' HUP INT TERM; exec mkdir "$root/.backup.lock") || fail "backup running or stale lock"
 lock=$root/.backup.lock
+trap 'exit 1' HUP INT TERM
+(( cancelled == 0 )) || exit 1
 if [[ $# == 3 ]]; then
     source_id=$3
 else
@@ -120,8 +125,8 @@ else
 fi
 [[ $source_id =~ ^[0-9a-f]{64}$ ]] || fail "expected exactly one running source container"
 name=kibetipay-$(date -u +%Y%m%dT%H%M%SZ)-$(openssl rand -hex 8)
-mkdir "$lock/$name"
 candidate=$lock/$name
+mkdir "$candidate"
 docker exec "$source_id" pg_dump -w -U kibetipay -Fc --lock-wait-timeout=30s kibetipay \
     > "$candidate/database.dump" 2>/dev/null || fail "pg_dump"
 manifest "$candidate" > "$candidate/verified.sha256"

@@ -6,11 +6,10 @@ cd "$(dirname "$0")/../.."
 mkdir -p target
 root=target/backup-rehearsal-$(openssl rand -hex 8)
 mkdir "$root"
-source_id=''
+source_name=kibetipay-rehearsal-$(openssl rand -hex 16)
 cleanup() {
-    if [[ -n $source_id ]]; then
-        docker rm -fv "$source_id" >/dev/null
-    fi
+    local result=$?
+    docker rm -fv "$source_name" >/dev/null || result=1
     for dir in "$root"/kibetipay-*; do
         if [[ -L $dir ]]; then
             rm "$dir"
@@ -21,10 +20,11 @@ cleanup() {
     done
     rm -f "$root/other.dump"
     rmdir "$root"
+    exit "$result"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP TERM INT
-source_id=$(docker run -d --rm --network none --memory 512m \
+source_id=$(docker run -d --rm --name "$source_name" --network none --memory 512m \
     -e POSTGRES_USER=kibetipay -e POSTGRES_DB=kibetipay -e POSTGRES_HOST_AUTH_METHOD=trust \
     pgvector/pgvector:pg17)
 [[ $source_id =~ ^[0-9a-f]{64}$ ]]
@@ -93,6 +93,9 @@ reject pg_dump backup "$root" "$(printf '%064d' 0)"
 sql -c "UPDATE wallet_account SET balance_minor = 1 WHERE owner_id = 'system:lending-pool'"
 reject 'Wallet currency or balance mismatch' backup "$root" "$source_id"
 sql -c "UPDATE wallet_account SET balance_minor = 0 WHERE owner_id = 'system:lending-pool'"
+sql -c 'ALTER TABLE wallet_account RENAME COLUMN version TO missing_version'
+reject 'column "version" does not exist' backup "$root" "$source_id"
+sql -c 'ALTER TABLE wallet_account RENAME COLUMN missing_version TO version'
 [[ -f $old/database.dump && ! -d $root/.backup.lock ]]
 sets=("$root"/kibetipay-*)
 [[ ${#sets[@]} == 3 ]]
