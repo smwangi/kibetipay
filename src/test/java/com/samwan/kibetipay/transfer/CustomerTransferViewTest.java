@@ -3,8 +3,12 @@ package com.samwan.kibetipay.transfer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.transfer.TransferQueries.CustomerTransferView;
 import com.samwan.kibetipay.transfer.TransferQueries.TransferView;
+import com.samwan.kibetipay.wallet.WalletApi.InsufficientFundsException;
+import com.samwan.kibetipay.wallet.WalletApi.Refusal;
+import com.samwan.kibetipay.wallet.WalletApi.WalletNotFoundException;
 import java.lang.reflect.RecordComponent;
 import java.time.Instant;
 import java.util.Arrays;
@@ -41,11 +45,30 @@ class CustomerTransferViewTest {
 
     @Test
     void ledgerFailuresGetPlainLanguage() {
-        assertThat(CustomerTransferView.of(transfer(TransferStatus.FAILED, 5, "insufficient_funds")).statusMessage())
-                .contains("balance was too low").contains("No money left your wallet");
-        assertThat(CustomerTransferView.of(transfer(TransferStatus.FAILED, 5, "wallet_frozen")).statusMessage())
-                .doesNotContain("frozen").contains("could not be completed");
+        // The code the wallet really raises, not a copy of it: a rename on either side fails here.
+        String insufficient = new InsufficientFundsException("alice", Money.of(100_00, "KES")).code();
+        String notFound = new WalletNotFoundException("bob", "KES").code();
+
+        assertThat(failedMessage(insufficient)).contains("balance was too low").contains("No money left your wallet");
+        assertThat(failedMessage(notFound)).contains("wallet could not be found");
+        assertThat(failedMessage(Refusal.WALLET_FROZEN.code())).doesNotContain("frozen").contains("could not be completed");
         assertThat(CustomerTransferView.of(transfer(TransferStatus.COMPLETED, 5, null)).statusMessage()).isNull();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Refusal.class)
+    void everyWalletRefusalSaysNoMoneyMovedAndNeverShowsTheCode(Refusal refusal) {
+        assertThat(failedMessage(refusal.code())).contains("No money left your wallet").doesNotContain(refusal.code());
+    }
+
+    @Test
+    void unknownOrMissingFailureCodesGetTheGenericMessage() {
+        assertThat(failedMessage("ledger_code_from_2025")).contains("could not be completed");
+        assertThat(failedMessage(null)).contains("could not be completed");
+    }
+
+    private static String failedMessage(String code) {
+        return CustomerTransferView.of(transfer(TransferStatus.FAILED, 5, code)).statusMessage();
     }
 
     @ParameterizedTest

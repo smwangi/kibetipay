@@ -92,7 +92,7 @@ class LedgerService implements WalletApi {
     @Transactional
     public PostingReceipt post(Posting posting) {
         if (posting.fromOwnerId().equals(posting.toOwnerId())) {
-            throw new DomainException.RuleViolation("self_transfer", "Cannot transfer to the same wallet");
+            throw new DomainException.RuleViolation(WalletApi.Refusal.SELF_TRANSFER.code(), "Cannot transfer to the same wallet");
         }
         return postInternal(posting.reference(), posting.kind().name(),
                 posting.fromOwnerId(), posting.toOwnerId(), posting.amount());
@@ -219,7 +219,7 @@ class LedgerService implements WalletApi {
 
     private void requirePlatformCurrency(String currency) {
         if (!props.defaultCurrency().equals(currency)) {
-            throw new DomainException.RuleViolation("currency_mismatch", "Currency must match the configured platform currency");
+            throw new DomainException.RuleViolation(WalletApi.Refusal.CURRENCY_MISMATCH.code(), "Currency must match the configured platform currency");
         }
     }
 

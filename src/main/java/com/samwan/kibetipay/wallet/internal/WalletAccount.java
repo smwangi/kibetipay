@@ -1,5 +1,6 @@
 package com.samwan.kibetipay.wallet.internal;
 
+import com.samwan.kibetipay.wallet.WalletApi;
 import com.samwan.kibetipay.shared.id.Ids;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -99,11 +100,11 @@ class WalletAccount {
     private void requireUsable(Money amount) {
         if (status != Status.ACTIVE) {
             throw new com.samwan.kibetipay.shared.error.DomainException.RuleViolation(
-                    "wallet_frozen", "Wallet " + id + " is frozen");
+                    WalletApi.Refusal.WALLET_FROZEN.code(), "Wallet " + id + " is frozen");
         }
         if (!amount.currencyCode().equals(currency)) {
             throw new com.samwan.kibetipay.shared.error.DomainException.RuleViolation(
-                    "currency_mismatch", "Wallet currency is " + currency);
+                    WalletApi.Refusal.CURRENCY_MISMATCH.code(), "Wallet currency is " + currency);
         }
         if (!amount.isPositive()) {
             throw new IllegalArgumentException("Amount must be positive");

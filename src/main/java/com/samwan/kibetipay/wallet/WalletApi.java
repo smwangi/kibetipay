@@ -6,8 +6,12 @@ import com.samwan.kibetipay.shared.paging.Page;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * The only door into the wallet module. Other modules depend on this interface and the
@@ -125,16 +129,49 @@ public interface WalletApi {
     /** {@code closingBalance} is carried forward over days without movements. */
     record DailyBalance(LocalDate date, Money in, Money out, Money closingBalance) {}
 
+    /**
+     * Why the wallet refused a posting: every {@code RuleViolation} or {@code NotFound} it raises.
+     * Callers that keep a refusal (a failed transfer's {@code failure_reason}) store {@link #code()}.
+     *
+     * <p>{@code code} is a public contract: it is stored, returned in API errors and switched on by
+     * clients. Rename a constant freely, but never change its code.
+     */
+    enum Refusal {
+        INSUFFICIENT_FUNDS("insufficient_funds"),
+        WALLET_NOT_FOUND("wallet_not_found"),
+        WALLET_FROZEN("wallet_frozen"),
+        SELF_TRANSFER("self_transfer"),
+        CURRENCY_MISMATCH("currency_mismatch");
+
+        private static final Map<String, Refusal> BY_CODE =
+                Arrays.stream(values()).collect(Collectors.toUnmodifiableMap(Refusal::code, r -> r));
+
+        private final String code;
+
+        Refusal(String code) {
+            this.code = code;
+        }
+
+        public String code() {
+            return code;
+        }
+
+        /** Lenient: a stored code may predate the current set, or come from somewhere else. */
+        public static Optional<Refusal> fromCode(String code) {
+            return Optional.ofNullable(code).map(BY_CODE::get);
+        }
+    }
+
     /** 422: debit would take a user wallet below zero. */
     final class InsufficientFundsException extends DomainException.RuleViolation {
         public InsufficientFundsException(String ownerId, Money requested) {
-            super("insufficient_funds", "Wallet of " + ownerId + " cannot cover " + requested);
+            super(Refusal.INSUFFICIENT_FUNDS.code(), "Wallet of " + ownerId + " cannot cover " + requested);
         }
     }
 
     final class WalletNotFoundException extends DomainException.NotFound {
         public WalletNotFoundException(String ownerId, String currency) {
-            super("wallet_not_found", "No " + currency + " wallet for " + ownerId);
+            super(Refusal.WALLET_NOT_FOUND.code(), "No " + currency + " wallet for " + ownerId);
         }
     }
 }
