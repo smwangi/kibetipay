@@ -59,6 +59,7 @@ No cycles; `ModularityTests` fails the build if that ever changes.
 | mobilemoney | `mobilemoney_collection`, `mobilemoney_simulated_collection`, `mobilemoney_expected_payment`, `mobilemoney_provider_transaction`, `mobilemoney_suspense_item` | `MobileMoneyGateway` | Simulated wallet collections and status recovery, manual evidence comparison and suspense; no real provider integration |
 | lending | `lending_*` | `LendingQueries`, `LendingEvents` | Products, credit scorecard, approval saga, schedules, repayment waterfall, commissions, end-of-day job, PAR |
 | notification | `notification_message` | REST only | Event-driven in-app lending inbox; no SMS delivery |
+| adminaudit | `admin_request_audit` | `GET /api/admin/audit` (ADMIN) | [Append-only HTTP attempt history](specs/013-admin-request-audit.md); does not replace financial audit |
 | search | OpenSearch indices `kibetipay-transfers`, `kibetipay-loans` (aliases → `-v1`) | REST only | Read model fed by events. Opt-in (`app.search.enabled`); see §9 |
 
 ## 3. The transfer saga
