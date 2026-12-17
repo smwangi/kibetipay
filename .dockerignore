@@ -7,3 +7,5 @@ web/
 *.iml
 observability/
 docs/
+**/*.dump
+**/verified.sha256
