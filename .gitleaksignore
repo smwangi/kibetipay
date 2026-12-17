@@ -1,0 +1,2 @@
+# Example idempotency key in api.http, not an API credential.
+4387d4a2c5a67d1d232e8ade51b148f01c9add1d:api.http:generic-api-key:94
