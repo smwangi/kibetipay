@@ -22,6 +22,14 @@ The deposit endpoint directly posts a journal; it is a development/simulation fl
 
 For a basic ledger integrity check, the sum of all credits minus debits across `wallet_ledger_entry` should be zero. This checks internal balance only; it does not reconcile with bank or mobile-money statements. [Full P2P reversals](../transfer/README.md#full-p2p-reversals) post compensating journals through the same wallet rules. External disputes and provider refunds remain out of scope.
 
+## Ledger reconciliation
+
+Scheduled runs and `POST /api/admin/ledger/reconciliation` track one open case per failing check.
+Admins can list `/api/admin/ledger/reconciliation/cases`, then `POST` to `/{id}/claim` or
+`/{id}/close` beneath that path with `{"reason":"..."}`. Only the owner can close a case,
+and the check must pass a fresh server-side scan. These actions never repair ledger data.
+See [spec 015](../../../../../../../docs/specs/015-reconciliation-ownership.md) for history and paging.
+
 ## Verification
 
 Run `mvn test`; the transfer integration test exercises posting and replay using PostgreSQL via Testcontainers. See [architecture](../../../../../../../docs/ARCHITECTURE.md) for the wider transaction flow.

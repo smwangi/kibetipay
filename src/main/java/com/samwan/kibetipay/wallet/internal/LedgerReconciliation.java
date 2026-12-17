@@ -1,5 +1,7 @@
 package com.samwan.kibetipay.wallet.internal;
 
+import com.samwan.kibetipay.shared.error.DomainException;
+import com.samwan.kibetipay.wallet.internal.ReconciliationCases.Case;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.annotation.Observed;
@@ -8,12 +10,14 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Independent check that the ledger is internally consistent. It recomputes everything from
@@ -30,8 +34,8 @@ import org.springframework.stereotype.Component;
  *       journals, and every journal balances, so anything else means money was created or lost.</li>
  * </ol>
  *
- * Read-only. Each check is one SQL statement, so it sees a consistent snapshot even while
- * postings continue. It never repairs anything: a mismatch needs a person and a correcting journal.
+ * Each check is one SQL statement, so it sees a consistent snapshot even while postings
+ * continue. Only case metadata is written, never balances, journals or entries.
  */
 @Component
 class LedgerReconciliation {
@@ -51,14 +55,19 @@ class LedgerReconciliation {
     private final JdbcClient jdbc;
     private final MeterRegistry metrics;
     private final Clock clock;
+    private final ReconciliationCases cases;
+    private final TransactionTemplate tx;
     /** -1 until the first run, exported as NaN so "never checked" is not mistaken for "clean". */
     private final Map<String, AtomicLong> gauges = new LinkedHashMap<>();
     private final AtomicLong lastRunEpochSeconds = new AtomicLong(-1);
 
-    LedgerReconciliation(JdbcClient jdbc, MeterRegistry metrics, Clock clock) {
+    LedgerReconciliation(JdbcClient jdbc, MeterRegistry metrics, Clock clock,
+                         ReconciliationCases cases, TransactionTemplate tx) {
         this.jdbc = jdbc;
         this.metrics = metrics;
         this.clock = clock;
+        this.cases = cases;
+        this.tx = tx;
         for (String check : CHECKS) {
             var value = new AtomicLong(-1);
             gauges.put(check, value);
@@ -88,6 +97,27 @@ class LedgerReconciliation {
 
     @Observed(name = "ledger.reconciliation")
     Report run() {
+        return tx.execute(status -> {
+            cases.lockRuns();
+            return checkAndRecord();
+        });
+    }
+
+    Case close(UUID id, String actor, String reason) {
+        Case result = tx.execute(status -> {
+            cases.lockRuns();
+            Case current = cases.requireOwner(id, actor);
+            Report report = checkAndRecord();
+            return cases.finishRecheck(current, report, reason);
+        });
+        // Commit the fresh evidence even when the owner cannot close the case.
+        if (result.closedAt() == null) {
+            throw new DomainException.Conflict("check_still_failing", "The reconciliation check still fails");
+        }
+        return result;
+    }
+
+    private Report checkAndRecord() {
         Map<String, Long> counts = new LinkedHashMap<>();
         List<Finding> samples = new java.util.ArrayList<>();
 
@@ -135,6 +165,7 @@ class LedgerReconciliation {
                 """, counts, samples);
 
         var report = new Report(Instant.now(clock), Map.copyOf(counts), List.copyOf(samples));
+        cases.record(report);
         counts.forEach((check, n) -> gauges.get(check).set(n));
         lastRunEpochSeconds.set(report.checkedAt().getEpochSecond());
         metrics.counter("kibetipay.reconciliation.runs", "scope", "ledger",
