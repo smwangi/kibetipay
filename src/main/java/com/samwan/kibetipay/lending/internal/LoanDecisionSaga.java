@@ -28,7 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Loan approval saga: credit score ─▶ agent limit ─▶ fraud check ─▶ disburse.
  * Same crash-safety recipe as transfers: every step is idempotent and its own transaction,
- * the ledger posting is keyed by "loan:disburse:{id}", and the event registry replays on restart.
+ * the ledger posting is keyed by "loan:disburse:{id}", and scheduled outbox recovery retries failed deliveries.
  */
 @Component
 class LoanDecisionSaga {

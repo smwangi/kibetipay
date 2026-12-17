@@ -35,8 +35,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * transfer completes. Lock order is always transfer row, then the ledger's reference lock, then
  * wallet rows.
  *
- * <p>If the process crashes, nothing half-done is committed. On the automatic path Spring Modulith
- * republishes the incomplete event on restart and the saga resumes: risk returns its stored
+ * <p>If the process crashes, nothing half-done is committed. On the automatic path scheduled
+ * recovery resubmits the stale publication and the saga resumes: risk returns its stored
  * decision and settlement runs again. On the review path the analyst retries.
  */
 @Component

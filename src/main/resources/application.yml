@@ -32,8 +32,13 @@ spring:
       jdbc:
         schema-initialization:
           enabled: true        # event_publication table = transactional outbox
-      republish-outstanding-events-on-restart: true
+      # Recovery applies the same retry budget and backoff across restarts (spec 010).
+      republish-outstanding-events-on-restart: false
       completion-mode: update
+      staleness:
+        published: 15m
+        processing: 15m
+        resubmitted: 15m
   ai:
     # AI features (assistant, risk explanations, insights) run on Google Gemini, a hosted model.
     # Local models were dropped: the development machine can't run them at a usable speed.
