@@ -32,10 +32,11 @@ Persist the loan, any default event in the transactional outbox, counts and curs
 The next transaction can only advance past committed work. Different workers can cooperate;
 only the one completing the date reports `ran=true`. There is no lease to expire after a crash.
 
-Failure rolls back the current step. Record `FAILED` and the exception type separately,
-then propagate the error. A lost process leaves `RUNNING`; both states are resumable.
-Keep failure history on completion. No provider calls, ledger postings or balance adjustments
-are made by this job.
+Failure rolls back the current step. Separately increment the failure count, record the time
+and exception type, then propagate the error. Mark unfinished dates `FAILED`. If another worker
+has already completed the date, preserve `COMPLETED` and its original completion timestamp.
+A lost process leaves `RUNNING`; both `RUNNING` and `FAILED` are resumable. Keep failure history
+on completion. This job makes no provider calls, ledger postings or balance adjustments.
 
 ## Verification and rollout
 

@@ -110,6 +110,26 @@ class LoanDailyJobsIntegrationTest extends LoanDisbursementTestSupport {
     }
 
     @Test
+    void lateFailureIsRecordedWithoutReopeningACompletedDate() {
+        var today = LocalDate.now(clock);
+        var loan = active(today.minusDays(1));
+        jobs.run(today);
+        var completed = jobs.history(null).getFirst();
+
+        // Another worker completed the date between rollback and the failed worker's report.
+        runs.failed(today, new IllegalStateException("interrupted step"));
+
+        var recorded = jobs.history(null).getFirst();
+        assertThat(recorded.failures()).isOne();
+        assertThat(recorded.lastFailedAt()).isNotNull();
+        assertThat(recorded.lastError()).isEqualTo("IllegalStateException");
+        assertThat(recorded.status()).isEqualTo("COMPLETED");
+        assertThat(recorded.completedAt()).isEqualTo(completed.completedAt());
+        assertThat(jobs.run(today).ran()).isFalse();
+        assertThat(penalty(loan)).isEqualTo(75);
+    }
+
+    @Test
     void scheduledRecoveryResumesAbandonedRunAndSkipsLegacyClaim() throws Exception {
         var today = LocalDate.now(clock);
         var loan = active(today.minusDays(3));

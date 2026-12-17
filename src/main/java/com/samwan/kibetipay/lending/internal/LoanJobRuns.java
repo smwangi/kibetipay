@@ -90,9 +90,10 @@ class LoanJobRuns {
 
     void failed(LocalDate date, RuntimeException failure) {
         jdbc.sql("""
-                UPDATE lending_job_run SET status = 'FAILED', failures = failures + 1,
-                    last_failed_at = now(), last_error = :error
-                WHERE job_name = 'loan-eod' AND run_date = :date AND status IN ('RUNNING', 'FAILED')
+                UPDATE lending_job_run
+                SET status = CASE WHEN status = 'COMPLETED' THEN status ELSE 'FAILED' END,
+                    failures = failures + 1, last_failed_at = now(), last_error = :error
+                WHERE job_name = 'loan-eod' AND run_date = :date AND status IN ('RUNNING', 'FAILED', 'COMPLETED')
                 """).param("date", date).param("error", failure.getClass().getSimpleName()).update();
     }
 }
