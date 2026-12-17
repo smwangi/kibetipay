@@ -34,9 +34,8 @@ class CollectionRecovery {
 
     @Scheduled(cron = "${app.mobile-money.recovery-cron:0 */5 * * * *}")
     void recover() {
-        Instant now = clock.instant();
         for (int i = 0; i < 50; i++) {
-            var next = reserve(now);
+            var next = reserve(clock.instant());
             if (next.isEmpty()) {
                 return;
             }
