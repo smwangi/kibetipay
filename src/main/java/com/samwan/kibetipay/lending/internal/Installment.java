@@ -16,11 +16,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 import org.hibernate.annotations.DynamicUpdate;
 
-/**
- * {@code @DynamicUpdate}: Hibernate writes only the columns this code changed (the *_paid columns
- * and status). The nightly batch job updates penalty_due with plain SQL; without this annotation a
- * concurrent repayment would write back its stale penalty_due and silently erase the new penalty.
- */
+/** Repayments and end-of-day processing both hold the parent loan's write lock. */
 @Entity
 @DynamicUpdate
 @Table(name = "lending_installment")
@@ -91,6 +87,28 @@ class Installment {
     long outstanding() {
         return (penaltyDue - penaltyPaid) + (feeDue - feePaid) + (interestDue - interestPaid)
                 + (principalDue - principalPaid);
+    }
+
+    boolean unpaidBefore(LocalDate date) {
+        return status != Status.PAID && dueDate.isBefore(date);
+    }
+
+    boolean markOverdue() {
+        if (status != Status.DUE) {
+            return false;
+        }
+        status = Status.OVERDUE;
+        return true;
+    }
+
+    boolean accruePenalty(int dailyBps) {
+        long daily = Math.multiplyExact(principalDue - principalPaid, dailyBps) / 10_000;
+        long increase = Math.min(daily, principalDue - penaltyDue);
+        if (increase <= 0) {
+            return false;
+        }
+        penaltyDue += increase;
+        return true;
     }
 
     RepaymentAllocator.Outstanding toOutstanding() {

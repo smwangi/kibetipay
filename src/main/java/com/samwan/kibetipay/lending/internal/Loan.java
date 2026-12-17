@@ -205,9 +205,36 @@ class Loan {
         return false;
     }
 
-    void markDefaulted() {
-        require(EnumSet.of(Status.ACTIVE));
-        status = Status.DEFAULTED;
+    record DailyChanges(int newlyOverdue, int penalised, boolean defaulted) {}
+
+    DailyChanges processDay(LocalDate date, int defaultAfterDays) {
+        // A repayment may have closed this loan while the job waited for its lock.
+        if (status == Status.REPAID) {
+            return new DailyChanges(0, 0, false);
+        }
+        require(EnumSet.of(Status.ACTIVE, Status.DEFAULTED));
+        int overdue = 0;
+        int penalised = 0;
+        boolean defaulted = false;
+        LocalDate cutoff = date.minusDays(defaultAfterDays);
+        for (var installment : installments) {
+            if (!installment.unpaidBefore(date)) {
+                continue;
+            }
+            if (installment.markOverdue()) {
+                overdue++;
+            }
+            if (status == Status.ACTIVE) {
+                if (installment.accruePenalty(penaltyBpsPerDay)) {
+                    penalised++;
+                }
+                defaulted |= installment.unpaidBefore(cutoff);
+            }
+        }
+        if (defaulted) {
+            status = Status.DEFAULTED;
+        }
+        return new DailyChanges(overdue, penalised, defaulted);
     }
 
     List<RepaymentAllocator.Outstanding> outstandingOldestFirst() {

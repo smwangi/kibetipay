@@ -53,7 +53,7 @@ class KnowledgeIngestor {
             log.info("No vector store configured (spring.ai.vectorstore.type); knowledge ingestion skipped");
             return 0;
         }
-        var splitter = new TokenTextSplitter();   // default ~800-token chunks
+        var splitter = TokenTextSplitter.builder().build();   // default ~800-token chunks
         int chunks = 0;
         try {
             Resource[] files = new PathMatchingResourcePatternResolver().getResources("classpath:knowledge/*.md");

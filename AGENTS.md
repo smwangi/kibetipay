@@ -18,6 +18,18 @@ Integration tests use Testcontainers and need Docker running.
 - One test class: `mvn test -Dtest=LedgerConcurrencyIntegrationTest`
 - Run locally: `mvn spring-boot:run` (the `dev` profile is the default, and Docker Compose starts Postgres, OpenSearch and Grafana)
 
+## Java formatting and readability
+Apply these defaults to Java source and tests. Follow the project's configured formatter where it differs.
+- Use 4 spaces per indentation level, UTF-8, LF line endings and no trailing whitespace.
+- Aim for 120 columns. Wrap long argument lists and method chains consistently.
+- Use explicit, sorted imports. No wildcard imports.
+- Put opening braces on the same line and always use braces for control flow.
+- Write one statement per line. Separate logical steps with blank lines.
+- Avoid nested ternaries. Prefer explicit branches for business decisions.
+- Prefer Spotless with Palantir Java Format for new formatter setups. Verify JDK compatibility first.
+  When configured in Maven, use `mvn spotless:apply` locally and `mvn spotless:check` in CI.
+- Keep unrelated formatting out of feature changes. Put bulk formatting in a separate, behavior-neutral commit.
+
 ## Architecture
 - Modular monolith. Don't split out services unless I ask.
 - Modules (`com.samwan.kibetipay.*`): wallet, transfer, risk, anomaly, insights, assistant, agent, mobilemoney, lending, notification, search, customer. `shared` is the open kernel (Money, errors, security, paging).
