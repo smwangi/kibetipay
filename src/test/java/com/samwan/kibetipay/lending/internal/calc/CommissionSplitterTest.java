@@ -28,7 +28,7 @@ class CommissionSplitterTest {
     @Test
     void neverLosesACent() {
         for (long pool = 0; pool < 500; pool++) {
-            long sum = CommissionSplitter.split(pool, List.of(50, 30, 20), 3).stream().mapToLong(Long::longValue).sum();
+            long sum = CommissionSplitter.split(pool, List.of(50, 30, 20), 3).stream().mapToLong(share -> share).sum();
             assertThat(sum).isEqualTo(pool);
         }
     }

@@ -24,7 +24,7 @@ public record LendingProperties(
         @Min(0) @Max(100) int reviewScore) {
 
     public LendingProperties {
-        int sum = commissionSplit.stream().mapToInt(Integer::intValue).sum();
+        int sum = commissionSplit.stream().mapToInt(percent -> percent).sum();
         if (sum != 100) {
             throw new IllegalArgumentException("app.lending.commission-split must sum to 100, was " + sum);
         }

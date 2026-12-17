@@ -14,7 +14,7 @@ record Baseline(int days, double mean, double stdDev) {
         if (n == 0) {
             return new Baseline(0, 0, 0);
         }
-        double mean = dailyTotals.stream().mapToLong(Long::longValue).average().orElse(0);
+        double mean = dailyTotals.stream().mapToLong(total -> total).average().orElse(0);
         double variance = n < 2 ? 0 : dailyTotals.stream()
                 .mapToDouble(v -> (v - mean) * (v - mean))
                 .sum() / (n - 1);

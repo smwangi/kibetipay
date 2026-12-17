@@ -26,7 +26,7 @@ public final class CommissionSplitter {
             throw new IllegalArgumentException("pool >= 0 and recipients >= 1 required");
         }
         List<Integer> w = weights.subList(0, Math.min(weights.size(), recipients));
-        long weightSum = w.stream().mapToLong(Integer::longValue).sum();
+        long weightSum = w.stream().mapToLong(weight -> weight).sum();
         if (weightSum <= 0) {
             throw new IllegalArgumentException("weights must be positive");
         }
