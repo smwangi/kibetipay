@@ -20,7 +20,7 @@ The deposit endpoint directly posts a journal; it is a development/simulation fl
 
 `wallet_journal.reference` is unique. An identical replay returns the original posting receipt; a reference reused with different legs is rejected. Each journal must balance, and entries are append-only. Accounts are locked in deterministic order when posting, and account balances are updated in the same transaction as entries. User accounts cannot become negative; the database has a check as a final safeguard. `wallet_account`, `wallet_journal` and `wallet_ledger_entry` are created by `V1__core_schema.sql`; lending system accounts are added in V3. Since V8, `PlatformCurrencyInitializer` creates any missing system accounts, including `system:suspense`, for the operating currency at startup.
 
-For a basic ledger integrity check, the sum of all credits minus debits across `wallet_ledger_entry` should be zero. This checks internal balance only; it does not reconcile with bank or mobile-money statements. The ledger has reversal-related building blocks but no complete external dispute or reversal workflow.
+For a basic ledger integrity check, the sum of all credits minus debits across `wallet_ledger_entry` should be zero. This checks internal balance only; it does not reconcile with bank or mobile-money statements. [Full P2P reversals](../transfer/README.md#full-p2p-reversals) post compensating journals through the same wallet rules. External disputes and provider refunds remain out of scope.
 
 ## Verification
 
