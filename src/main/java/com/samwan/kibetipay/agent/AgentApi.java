@@ -29,6 +29,9 @@ public interface AgentApi {
 
     AgentView get(UUID agentId);
 
+    /** Locks this agent until the caller's transaction ends. Read exposure after acquiring the lock. */
+    AgentView getForUpdate(UUID agentId);
+
     /** Active agents, by region then name: who a customer can ask for a loan. */
     List<AgentView> active();
 

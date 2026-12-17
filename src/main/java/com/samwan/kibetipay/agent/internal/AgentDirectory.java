@@ -17,6 +17,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -98,7 +99,17 @@ class AgentDirectory implements AgentApi {
 
     @Override
     public AgentView get(UUID agentId) {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM agent WHERE id = :id")
+        return byId(agentId, false);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public AgentView getForUpdate(UUID agentId) {
+        return byId(agentId, true);
+    }
+
+    private AgentView byId(UUID agentId, boolean lock) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM agent WHERE id = :id" + (lock ? " FOR UPDATE" : ""))
                 .param("id", agentId).query(this::map).optional()
                 .orElseThrow(() -> new DomainException.NotFound("agent_not_found", "No agent " + agentId));
     }

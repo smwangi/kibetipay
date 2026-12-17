@@ -259,8 +259,7 @@ class EligibilityChecks {
             return new AgentEligibility(false, "customer_not_eligible",
                     "This customer can't take a new loan right now.", List.of());
         }
-        long headroom = agent.lendingLimit().minor() - limits.agentExposure(agent.id());
-        List<ProductLimit> offerable = productLimits(borrowerId, headroom);
+        List<ProductLimit> offerable = productLimits(borrowerId, limits.agentHeadroom(agent).minor());
         if (offerable.isEmpty()) {
             return new AgentEligibility(false, "agent_limit_reached",
                     "Your lending limit is fully used. Collecting repayments frees it up again.", List.of());

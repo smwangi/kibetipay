@@ -135,13 +135,15 @@ flowchart LR
     B -- yes --> S{Credit scorecard}
     B -- no --> D[DECLINED]
     S -- hard decline / low --> D[DECLINED]
-    S --> L{Agent exposure < limit}
+    S --> L{Enough agent capacity?}
     L -- no --> D
     L --> F{Fraud check via risk module}
     F -- reject --> D
     F -- review / borderline score --> R[IN_REVIEW] --> H((Analyst))
-    F -- approve --> X[Disburse: pool to borrower]
-    H --> X
+    F -- approve --> G{Lock agent and recheck capacity}
+    H -- approve --> G
+    G -- no --> D
+    G -- yes --> X[Disburse: pool to borrower]
     X --> ACT[ACTIVE + schedule]
     ACT -- wallet or agent cash --> W[Waterfall: penalty, fee, interest, principal]
     W --> C[Commission 60/40 up the lineage]
@@ -161,7 +163,10 @@ Design decisions worth explaining in an interview:
 - **One open loan per borrower** enforced by a partial unique index, not only by code.
 - **Loan ladder**: first loan capped; later loans up to 2× the largest repaid loan (`ScorecardCreditModel`).
 - **Commission on collections, not disbursement**: agents earn when borrowers repay, which discourages reckless lending.
-- **Agent exposure limit** checked before disbursement; sub-agent limit can never exceed its parent's.
+- **[Agent exposure limit](specs/003-atomic-agent-lending-limits.md)**: offers and reviews reserve nothing.
+  Automatic and reviewed disbursements lock the loan, then the originating agent via `AgentApi`, then
+  reread outstanding principal on active and defaulted loans. The lock lasts through ledger posting
+  and schedule creation. Principal repayments free capacity; a sub-agent's limit cannot exceed its parent's.
 - **End-of-day job** records a claim per business date (`lending_job_run`), accepts a past date, and uses
   `@DynamicUpdate` so concurrent repayments cannot overwrite freshly accrued penalties.
   The claim is committed before processing, so an interrupted run needs investigation before recovery.
