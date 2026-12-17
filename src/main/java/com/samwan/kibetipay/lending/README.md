@@ -23,7 +23,8 @@ The schedule is generated on disbursement using the product's flat interest, fee
 V20 [freezes each receipt](../../../../../../../docs/specs/009-repayment-receipts.md) at payment time.
 Use loan detail for the current balance. A `409 historical_receipt_unavailable` means a payment
 was recorded before snapshots, not that it failed. Check the statement; do not submit a new key.
-Upgrade all writers together: older writers can still post but do not capture the snapshot.
+Drain in-flight repayments and stop all old writers before running V20. Once V20 completes,
+start only upgraded writers. Older writers can post repayments without capturing a snapshot.
 
 Commissions are computed on collected interest and fees, split up agent lineage, and credited to agent wallets. `GET /api/agents/me/commissions` lists up to 200 credits with loan and repayment IDs. It is not an external payout statement. Defaults: `app.lending.commission-rate-bps=2000`, split `[60,40]`; other thresholds are in `application.yml`.
 
