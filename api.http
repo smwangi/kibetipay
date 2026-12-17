@@ -76,6 +76,30 @@ Authorization: Basic admin admin-dev
 POST {{base}}/api/admin/transfers/00000000-0000-0000-0000-000000000000/approve
 Authorization: Basic admin admin-dev
 
+### Full reversal of a COMPLETED P2P transfer. Set transferId to the original UUID.
+POST {{base}}/api/admin/transfers/{{transferId}}/reversals
+Authorization: Basic admin admin-dev
+Idempotency-Key: reversal-request-001
+Content-Type: application/json
+
+{ "reason": "Duplicate payment" }
+
+### Review pending reversals with a separately configured second ADMIN account
+GET {{base}}/api/admin/transfers/reversals
+Authorization: Basic {{reviewer}} {{reviewerPassword}}
+
+### Decide using the reversal id returned by the request, not the transfer id. APPROVE or REJECT.
+POST {{base}}/api/admin/transfers/reversals/{{reversalId}}/decision
+Authorization: Basic {{reviewer}} {{reviewerPassword}}
+Idempotency-Key: reversal-decision-001
+Content-Type: application/json
+
+{ "decision": "APPROVE", "reason": "Verified duplicate with both parties" }
+
+### Reversal audit record
+GET {{base}}/api/admin/transfers/reversals/{{reversalId}}
+Authorization: Basic admin admin-dev
+
 ### Spending insights + LLM narrative
 GET {{base}}/api/insights/me/narrative
 Authorization: Basic alice alice-dev

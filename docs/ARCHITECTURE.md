@@ -50,7 +50,7 @@ No cycles; `ModularityTests` fails the build if that ever changes.
 | Module | Owns (tables) | Public API | Notes |
 |---|---|---|---|
 | wallet | `wallet_account`, `wallet_journal`, `wallet_ledger_entry` | `WalletApi` | Double-entry ledger, pessimistic locks in id order |
-| transfer | `transfer` | `TransferQueries`, `TransferEvents` | CQRS: command handler + async saga, JdbcClient queries |
+| transfer | `transfer`, `transfer_reversal` | `TransferQueries`, `TransferEvents` | CQRS: command handler + async saga, two-admin P2P reversals, JdbcClient queries |
 | risk | `risk_assessment` | `RiskApi` | Deterministic rules decide; LLM only explains |
 | anomaly | `anomaly_daily_outflow`, `anomaly_alert`, `anomaly_processed_transfer` | `AnomalyEvents` | Per-user z-score baseline |
 | insights | `insight_transaction` | `InsightsApi` | Projection + batch LLM categorisation |
@@ -105,6 +105,16 @@ incomplete, Spring Modulith republishes it on restart, risk returns its stored d
 settlement runs again. On the review path the transfer is still IN_REVIEW and the analyst retries.
 Risk scoring (which may call a model) runs before settlement, outside any transaction. No 2PC needed.
 
+### Correcting a settled transfer
+
+[Full P2P reversals](specs/007-payment-reversals.md) are separate from pre-settlement risk review.
+The requester locks the completed transfer to create a pending review. A second admin's decision
+locks that review. Approval posts `reversal:<transfer UUID>` through `WalletApi`, with parties
+swapped and the original amount and currency, in the same transaction as the decision. The wallet
+still locks the reference and then both wallets in ID order. The original transfer stays completed;
+no second `TransferCompleted` event is emitted. Statements show the compensating journal, while
+transfer-based read models continue to describe the original gross movement.
+
 ## 4. Ledger design (the part interviewers poke at)
 - Amounts are `long` minor units + ISO currency. Never `double`.
 - A **journal** = one business event; it owns ≥ 2 **entries**, and debits must equal credits
@@ -129,6 +139,7 @@ Risk scoring (which may call a model) runs before settlement, outside any transa
 | Money event | Journal legs |
 |---|---|
 | Deposit / completed collection | float → customer wallet |
+| Full P2P reversal | original recipient → original sender |
 | Unattributed collection | float → suspense |
 | Suspense allocation | suspense → customer wallet |
 
@@ -210,7 +221,7 @@ Flyway · ProblemDetail (RFC 9457) · Micrometer `@Observed` + Prometheus · Spr
 | Phase | Goal | You will learn |
 |---|---|---|
 | **1 · Core money + lending** (done in scaffold) | Wallets, ledger, transfers, agent network, loans, collections, commissions, EOD job | Double-entry, locking, outbox, CQRS, sagas, batch processing |
-| **2 · Hardening** | Rate limiting (Bucket4j/Redis), reconciliation job, reversal journals, fees as extra ledger legs | Invariants, batch jobs, money edge cases |
+| **2 · Hardening** | Rate limiting (Bucket4j/Redis), reconciliation job, full P2P reversals (implemented), fees as extra ledger legs | Invariants, batch jobs, money edge cases |
 | **3 · Integrations** | Real M-Pesa Daraja sandbox: STK push deposits + B2C withdrawals, webhook signature checks, retries | External APIs, webhooks, at-least-once |
 | **4 · Security** | Keycloak / OAuth2 resource server (JWT), method security, audit log, secrets in Vault/Key Vault | AuthN/Z, threat modelling (STRIDE) |
 | **5 · Real ML** | Train fraud + anomaly models (Python: XGBoost / Isolation Forest) on synthetic data, serve via ONNX in Java behind `RiskRule` | Feature engineering, model serving, drift |

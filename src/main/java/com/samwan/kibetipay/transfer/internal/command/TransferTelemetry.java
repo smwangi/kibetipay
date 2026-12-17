@@ -1,9 +1,11 @@
 package com.samwan.kibetipay.transfer.internal.command;
 
+import com.samwan.kibetipay.shared.observability.AfterCommit;
 import com.samwan.kibetipay.shared.observability.TraceOutcome;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -79,6 +81,18 @@ class TransferTelemetry {
                 .log("Transfer request rejected: {}", code);
         metrics.counter("kibetipay.transfer.requests", "result", "rejected").increment();
         metrics.counter("kibetipay.transfer.rejected", "stage", "request", "reason", code).increment();
+    }
+
+    void reversal(ReversalHandler.Receipt receipt) {
+        AfterCommit.run(() -> {
+            event(log.atInfo(), "transfer.reversal", receipt.transferId())
+                    .addKeyValue("reversalId", receipt.id())
+                    .addKeyValue("status", receipt.status())
+                    .addKeyValue("journalId", receipt.journalId())
+                    .log("Transfer reversal {}", receipt.status());
+            metrics.counter("kibetipay.transfer.reversals", "status", receipt.status().toLowerCase(Locale.ROOT))
+                    .increment();
+        });
     }
 
     // ---- saga side (asynchronous, after commit) ----

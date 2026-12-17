@@ -123,6 +123,14 @@ public class Transfer {
         return status == TransferStatus.COMPLETED || status == TransferStatus.REJECTED || status == TransferStatus.FAILED;
     }
 
+    UUID reversibleJournal() {
+        if (status != TransferStatus.COMPLETED || journalId == null
+                || initiatorId.startsWith("system:") || recipientId.startsWith("system:")) {
+            throw new DomainException.Conflict("not_reversible", "Only settled customer transfers can be reversed");
+        }
+        return journalId;
+    }
+
     private void require(Set<TransferStatus> allowed) {
         if (!allowed.contains(status)) {
             throw new DomainException.Conflict("invalid_transfer_state",
