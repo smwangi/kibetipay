@@ -1,6 +1,7 @@
 package com.samwan.kibetipay.lending.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.samwan.kibetipay.TestcontainersConfig;
 import com.samwan.kibetipay.agent.AgentApi;
@@ -98,6 +99,48 @@ class RepaymentConcurrencyIntegrationTest {
         assertThat(outstanding()).isZero();
         assertThat(loans.findById(loanId).orElseThrow().status()).isEqualTo(Loan.Status.REPAID);
         assertThat(count("SELECT count(*) FROM lending_repayment WHERE loan_id = :id")).isEqualTo(1);
+        assertCommissionMatchesCollectedRevenue();
+    }
+
+    @Test
+    void partialReceiptDoesNotChangeWhenAnotherPaymentClosesTheLoan() {
+        String key = "partial-" + loanId;
+        var channel = RepaymentService.Channel.WALLET;
+        var first = repayments.repay(loanId, borrower, channel, kes(500_00), key);
+        assertThat(first.loanClosed()).isFalse();
+        assertThat(first.outstanding()).isEqualTo(kes(outstanding()).toMajor().toPlainString());
+        var last = repayments.repay(loanId, borrower, channel, kes(outstanding()), "final-" + loanId);
+        assertThat(last.loanClosed()).isTrue();
+        long paidBalance = balance(borrower);
+
+        var replay = repayments.repay(loanId, borrower, channel, kes(500_00), key);
+        assertThat(replay.replayed()).isTrue();
+        assertThat(replay).usingRecursiveComparison().ignoringFields("replayed").isEqualTo(first);
+        assertThat(balance(borrower)).isEqualTo(paidBalance);
+        assertThat(count("SELECT count(*) FROM lending_repayment WHERE loan_id = :id")).isEqualTo(2);
+        assertCommissionMatchesCollectedRevenue();
+    }
+
+    @Test
+    void legacyCashReceiptNeverInventsBalancesOrCollectsAgain() {
+        String key = "legacy-" + loanId;
+        var channel = RepaymentService.Channel.AGENT_CASH;
+        wallets.deposit(agentUser, kes(1_000_00), "float-" + loanId);
+        var paid = repayments.repay(loanId, agentUser, channel, kes(500_00), key);
+        jdbc.sql("""
+                        UPDATE lending_repayment SET outstanding_minor = NULL, loan_closed = NULL
+                        WHERE id = :id
+                        """).param("id", paid.repaymentId()).update();
+        long after = balance(agentUser);
+
+        assertThatThrownBy(() -> repayments.repay(loanId, agentUser, channel, kes(500_00), key))
+                .isInstanceOfSatisfying(DomainException.Conflict.class,
+                        e -> assertThat(e.code()).isEqualTo("historical_receipt_unavailable"));
+        assertThatThrownBy(() -> repayments.repay(loanId, agentUser, channel, kes(501_00), key))
+                .isInstanceOfSatisfying(DomainException.RuleViolation.class,
+                        e -> assertThat(e.code()).isEqualTo("idempotency_key_reused"));
+        assertThat(balance(agentUser)).isEqualTo(after);
+        assertThat(count("SELECT count(*) FROM wallet_journal WHERE reference = 'loan:repay:" + key + "'")).isOne();
         assertCommissionMatchesCollectedRevenue();
     }
 
