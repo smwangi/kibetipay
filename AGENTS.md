@@ -18,6 +18,25 @@ Integration tests use Testcontainers and need Docker running.
 - One test class: `mvn test -Dtest=LedgerConcurrencyIntegrationTest`
 - Run locally: `mvn spring-boot:run` (the `dev` profile is the default, and Docker Compose starts Postgres, OpenSearch and Grafana)
 
+## Parallel work with Git worktrees
+Use a separate Git worktree, branch and PR for each independent task running in parallel.
+Keep a single task in its current checkout. Sequence work that depends on an unmerged change
+or would require competing edits to the same code.
+
+1. Check `git status -sb` and `git worktree list`. Preserve local edits and reuse an existing
+   task worktree rather than switching branches in another session's checkout.
+2. Fetch once with `git fetch origin`. Start independent branches from the same updated
+   `origin/master` commit. For example, from the main checkout:
+   `git worktree add --no-track -b feat/payment-reversals ../kibetipay-payment-reversals origin/master`.
+3. Give each session its own worktree path and scope. Coordinate spec numbers, Flyway versions
+   and shared files before editing. Run edits, tests and Git commands in the assigned worktree.
+   Worktrees do not isolate ports or databases: use Testcontainers or separate Compose project
+   names, host ports and volumes. Never restore a backup over another task's database.
+4. Verify each branch independently. After one PR merges, update overlapping branches from
+   `origin/master` and rerun affected tests. Verify combined behavior when the features interact.
+5. After merge, confirm the worktree is clean and no session is using it. From another checkout,
+   use `git worktree remove <path>` without `--force`. Never discard uncommitted work.
+
 ## Java formatting and readability
 Apply these defaults to Java source and tests. Follow the project's configured formatter where it differs.
 - Use 4 spaces per indentation level, UTF-8, LF line endings and no trailing whitespace.
