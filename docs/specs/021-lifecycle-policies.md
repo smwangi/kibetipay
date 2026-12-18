@@ -29,17 +29,19 @@ the originating identity, currency, idempotency record and financial history.
 
 | Record | Open states and decision authority | Finality |
 | --- | --- | --- |
-| P2P transfer | `PENDING_RISK` waits for the decision process. `IN_REVIEW` requires an explicit analyst decision; approval still checks wallet rules. | `COMPLETED` has the settlement journal. `FAILED` and `REJECTED` are terminal without settlement. Do not reopen a terminal record. |
+| P2P transfer | `PENDING_RISK` waits for the decision process. `IN_REVIEW` requires an explicit analyst decision; approval still checks wallet rules. | On the atomic settlement path, `COMPLETED` has a settlement journal and `FAILED` and `REJECTED` do not. Older `FAILED` or `REJECTED` transfers may have a posted journal; run the [existing-data check](002-transfer-review-atomic-settlement.md#existing-data) before relying on status. Do not reopen a terminal record. |
 | Reversal | A separate `PENDING` request places no hold. A different admin approves or rejects. A refused posting leaves the request pending. | `REJECTED` closes only that request. `COMPLETED` links a new compensating journal and bars another reversal. Original status and entries never change. |
 | Mobile collection | `SUBMITTING`, `PENDING` and `UNKNOWN` need matching evidence. A timeout, missing record or exhausted check budget is not a decline. | `REJECTED` or `FAILED` posts no credit. `COMPLETED` requires a matching receipt and one deposit. Investigate contradictory evidence; never overwrite a terminal result. |
 | Offer and loan | The borrower accepts or declines `OFFERED`. `APPLIED` can go to `IN_REVIEW`, `DECLINED` or `ACTIVE`. A reviewer must still satisfy disbursement checks. | `DECLINED` never disburses. `DEFAULTED` still accepts repayments and blocks new borrowing. Only full repayment closes the debt as `REPAID`; missed dates cannot reopen it. |
-| Repayment | The borrower pays from their wallet or an authorized collector records cash against their float. Apply the agreed allocation under the loan lock. | A posted allocation is historical. Never send a second collection to recover a receipt or infer an old receipt from today's balance. |
+| Repayment | The borrower pays from their wallet or an authorized collector records cash against their float. Apply the agreed allocation under the loan lock. | A replay preserves the posted allocation, but `outstanding` and `loanClosed` reflect the current loan and may differ from the original receipt after another payment or penalty. Never send a second collection to recover a receipt or infer an old receipt from today's balance. |
 
 ## Resolving uncertainty
 
-1. For an interrupted send, check the authenticated party's `GET /api/transfers/{id}`
-   or `GET /api/transfers/ref/{txnRef}`. Retry only with the original identity, key and
-   unchanged request. If the key is lost, reconcile first; do not guess a replacement.
+1. If the send response was lost, retry `POST /api/transfers` with the original identity,
+   `Idempotency-Key` and unchanged request to recover `transferId` and `txnRef`.
+   Use either identifier to check `GET /api/transfers/{id}` or `GET /api/transfers/ref/{txnRef}`.
+   If the key is also lost, reconcile against the caller's `GET /api/transfers` history
+   instead of guessing a replacement key.
 2. Route pending reviews to the owner. Age is an escalation signal, never approval,
    automatic denial or a deadline for deleting records. For a collection use
    [status inquiry](006-provider-timeout-recovery.md), not submission.
