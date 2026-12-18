@@ -4,6 +4,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.samwan.kibetipay.wallet.TopUpPolicy;
 import com.samwan.kibetipay.wallet.WalletApi;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -20,6 +21,7 @@ class CollectionControllerTest {
     @Autowired MockMvc mvc;
     @MockitoBean CollectionService collections;
     @MockitoBean WalletApi wallets;
+    @MockitoBean TopUpPolicy topUps;
 
     @ParameterizedTest
     @ValueSource(strings = {"short", "invalid/key", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})

@@ -105,6 +105,8 @@ jdbc:
     include-parameter-values: false
 
 app:
+  sandbox:
+    deposits: ${KIBETIPAY_SANDBOX_DEPOSITS:false}
   reconciliation:
     # Independent ledger checks (journals balance, balances match entries, trial balance is zero).
     # Read-only; results are exported as kibetipay.reconciliation.* gauges.

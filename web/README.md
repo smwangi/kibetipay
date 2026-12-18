@@ -9,7 +9,7 @@ Customer web app for KibetiPay, built with Next.js 16 (App Router), React 19, Ty
 | Sign in / out | `/api/session` (this app), checked against the backend |
 | Home: balance, open wallet, recent transfers, loan and notification prompts | `GET/POST /api/wallets`, `GET /api/transfers`, `GET /api/loans`, `GET /api/notifications` |
 | Send money: follows the transfer through the risk check | `POST /api/transfers`, `GET /api/transfers/{id}` |
-| Top up: mobile-money prompt, plus a simulated deposit in development | `POST/GET /api/mobile-money/collections`, `POST /api/wallets/me/deposits` |
+| Top up: methods allowed by the backend | `GET /api/wallets/me/top-up-capabilities`, `POST/GET /api/mobile-money/collections`, `POST /api/wallets/me/deposits` |
 | Activity: transfers, ledger statement, lookup by `KP…` reference | `GET /api/transfers`, `GET /api/wallets/me/statement`, `GET /api/transfers/ref/{ref}` |
 | Loans: review and accept/decline offers, schedule, repay from wallet | `/api/loans/**` |
 | Insights: monthly spending by category, AI summary, unusual-activity alerts | `GET /api/insights/me[/narrative]`, `GET /api/anomalies/me` |
@@ -57,6 +57,6 @@ Configuration lives in `.env.local` (see [.env.example](.env.example)):
 ## Known gaps
 
 - The backend's in-memory dev users are the only accounts; there is no sign-up, password change or two-factor authentication yet.
-- The mobile-money top-up stays `PENDING` until a provider result arrives. Locally, an admin can complete it through the simulator endpoint (see `api.http`).
+- Local mobile-money top-ups stay `PENDING` until a simulator result arrives (see `api.http`). The deployed sandbox offers no mobile prompts and only allows [opt-in simulated deposits](../deploy/README.md#sandbox-top-ups). The web build mode does not select the methods.
 - The AI summary and support assistant need a configured chat model on the backend. Without one they show a friendly error.
 - Amounts typed by customers assume two decimal places, matching the backend's current validation.
