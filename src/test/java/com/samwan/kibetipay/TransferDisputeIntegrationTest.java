@@ -168,14 +168,19 @@ class TransferDisputeIntegrationTest {
         var id = submit(PARTY, transfer, sender, REPORT, "OPEN", false);
         mvc.perform(command(PARTY, transfer, sender, "changed")).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("idempotency_key_reused"));
-        mvc.perform(command(RESOLVE, id, ADMIN, RESOLUTION)).andExpect(status().isConflict());
+        mvc.perform(command(RESOLVE, id, ADMIN, RESOLUTION)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("dispute_not_claimed"));
         submit(CLAIM, id, ADMIN, CLAIM_NOTE, "CLAIMED", false);
         mvc.perform(command(CLAIM, id, ADMIN, "changed")).andExpect(status().isConflict());
         mvc.perform(command(CLAIM, id, ADMIN, CLAIM_NOTE).with(user("other").roles("ADMIN")))
                 .andExpect(status().isConflict());
         mvc.perform(command(RESOLVE, id, ADMIN, RESOLUTION).with(user("other").roles("ADMIN")))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("dispute_not_owned"));
         submit(RESOLVE, id, ADMIN, RESOLUTION, "RESOLVED", false);
+        mvc.perform(command(RESOLVE, id, ADMIN, RESOLUTION, UUID.randomUUID().toString()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("dispute_not_claimed"));
         mvc.perform(command(RESOLVE, id, ADMIN, "changed")).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("idempotency_key_reused"));
         mvc.perform(command(PARTY, transfer, recipient, REPORT)).andExpect(status().isConflict())

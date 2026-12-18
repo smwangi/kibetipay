@@ -87,7 +87,10 @@ class TransferDispute {
             }
             return new Receipt(id, transferId, DisputeStatus.RESOLVED, true);
         }
-        if (status != DisputeStatus.CLAIMED || !actor.equals(claimedBy)) {
+        if (status != DisputeStatus.CLAIMED) {
+            throw new DomainException.Conflict("dispute_not_claimed", "Only claimed disputes can be resolved");
+        }
+        if (!actor.equals(claimedBy)) {
             throw new DomainException.Conflict("dispute_not_owned", "Only the current assignee can resolve a dispute");
         }
         resolvedBy = actor;
