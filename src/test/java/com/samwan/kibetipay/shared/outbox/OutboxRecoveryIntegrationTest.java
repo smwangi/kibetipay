@@ -106,10 +106,17 @@ class OutboxRecoveryIntegrationTest {
     }
 
     @Test
-    void anExhaustedFirstPageDoesNotStarveLaterWorkOrDefeatTheDispatchLimit() {
+    void exhaustedAndDelayedPagesDoNotStarveLaterWorkOrDefeatTheDispatchLimit() {
         for (int i = 0; i < 100; i++) {
             seed("FAILED", 5, 90);
         }
+        for (int i = 0; i < 50; i++) {
+            seed("FAILED", 4, 30);
+        }
+        jdbc.sql("""
+                UPDATE event_publication SET last_resubmission_date = now()
+                WHERE listener_id = 'outbox-test' AND completion_attempts = 4
+                """).update();
         for (int i = 0; i < 51; i++) {
             seed("FAILED", 1, 10);
         }
@@ -118,10 +125,26 @@ class OutboxRecoveryIntegrationTest {
         await().untilAsserted(() -> assertThat(jdbc.sql("""
                 SELECT count(*) FROM event_publication WHERE listener_id = 'outbox-test' AND status = 'COMPLETED'
                 """).query(Integer.class).single()).isEqualTo(50));
-        assertThat(failedCount()).isEqualTo(101);
+        assertThat(failedCount()).isEqualTo(151);
         recovery.recover();
         await().untilAsserted(() -> assertThat(Listener.calls).hasValue(51));
-        assertThat(failedCount()).isEqualTo(100);
+        assertThat(failedCount()).isEqualTo(150);
+    }
+
+    @Test
+    void unreadablePayloadConsumesOneAttemptWithoutBlockingLaterWork() {
+        var broken = seed("FAILED", 1, 30);
+        jdbc.sql("UPDATE event_publication SET serialized_event = '{' WHERE id = ?").param(broken).update();
+        var valid = seed("FAILED", 1, 10);
+
+        recovery.recover();
+
+        assertThat(attempts(broken)).isEqualTo(2);
+        assertThat(failedCount()).isOne();
+        assertCompleted(valid, 2);
+        recovery.recover();
+        assertThat(attempts(broken)).isEqualTo(2);
+        assertThat(Listener.calls).hasValue(1);
     }
 
     @Test

@@ -23,9 +23,9 @@ reset the budget or skip a delay.
   attempts 2–5. A fifth failure remains `FAILED`, visible but excluded from automatic retry.
   Never abandon or delete it. A PostgreSQL transaction advisory lock excludes overlapping
   recovery and manual selection across instances; each registry claim commits independently.
-- Modulith applies its SQL limit before its filter. Scan failures before limiting dispatches,
-  so older exhausted records cannot starve new work. Memory use for a scan therefore scales
-  with the failed backlog. No client receives serialized events, listener arguments or errors.
+- Page through retryable metadata by `(publication_date, id)` and load payloads only for
+  selected IDs. An unreadable publication consumes one attempt and returns to `FAILED`
+  without blocking later work. No client receives serialized events, listener arguments or errors.
 - Daily at 03:00 UTC (`app.outbox.retention-cron`), delete **completed only** via the registry,
   measured from completion, not publication, after 30 days. Never prune failed, abandoned or
   in-flight rows. Set either cron to `-` to disable that job.

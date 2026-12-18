@@ -1,17 +1,15 @@
 package com.samwan.kibetipay.shared.outbox;
 
 import com.samwan.kibetipay.shared.error.DomainException;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Predicate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.modulith.events.CompletedEventPublications;
-import org.springframework.modulith.events.EventPublication;
-import org.springframework.modulith.events.FailedEventPublications;
-import org.springframework.modulith.events.ResubmissionOptions;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -27,12 +25,12 @@ class OutboxRecovery {
     private static final Duration RETENTION = Duration.ofDays(30);
 
     private final CompletedEventPublications completed;
-    private final FailedEventPublications failures;
+    private final SelectedPublications failures;
     private final JdbcClient jdbc;
     private final Clock clock;
     private final TransactionTemplate outsideLockTransaction;
 
-    OutboxRecovery(CompletedEventPublications completed, FailedEventPublications failures, JdbcClient jdbc,
+    OutboxRecovery(CompletedEventPublications completed, SelectedPublications failures, JdbcClient jdbc,
                    Clock clock, PlatformTransactionManager transactions) {
         this.completed = completed;
         this.failures = failures;
@@ -49,8 +47,10 @@ class OutboxRecovery {
             return;
         }
         outsideLockTransaction.executeWithoutResult(tx -> {
-            Instant now = clock.instant();
-            resubmit(publication -> due(publication, now), BATCH_SIZE);
+            var ids = dueIds(clock.instant());
+            if (!ids.isEmpty()) {
+                failures.resubmit(ids);
+            }
         });
     }
 
@@ -60,7 +60,7 @@ class OutboxRecovery {
             throw new DomainException.Conflict("outbox_busy", "Outbox recovery is already running");
         }
         outsideLockTransaction.executeWithoutResult(tx -> {
-            if (!resubmit(publication -> id.equals(publication.getIdentifier()), 1)) {
+            if (!failures.resubmit(List.of(id))) {
                 throw new DomainException.NotFound("failed_publication_not_found", "No replayable failed publication");
             }
         });
@@ -78,25 +78,36 @@ class OutboxRecovery {
                 .query(Boolean.class).single();
     }
 
-    private static boolean due(EventPublication publication, Instant now) {
-        int attempts = publication.getCompletionAttempts();
-        if (attempts < 1 || attempts >= MAX_ATTEMPTS) {
-            return false;
+    private List<UUID> dueIds(Instant now) {
+        record Candidate(UUID id, Instant publicationDate, Instant lastAttempt, int attempts) {}
+        var ids = new ArrayList<UUID>(BATCH_SIZE);
+        Candidate after = null;
+        while (ids.size() < BATCH_SIZE) {
+            var page = jdbc.sql("""
+                    SELECT id, publication_date, coalesce(last_resubmission_date, publication_date) AS last_attempt,
+                           completion_attempts AS attempts
+                    FROM event_publication
+                    WHERE status = 'FAILED' AND completion_date IS NULL
+                      AND completion_attempts >= 1 AND completion_attempts < :max
+                      AND (cast(:id AS uuid) IS NULL OR (publication_date, id) > (:at, :id))
+                    ORDER BY publication_date, id LIMIT :limit
+                    """).param("max", MAX_ATTEMPTS).param("limit", BATCH_SIZE)
+                    .param("at", after == null ? null : Timestamp.from(after.publicationDate()))
+                    .param("id", after == null ? null : after.id()).query(Candidate.class).list();
+            for (var row : page) {
+                Duration delay = Duration.ofMinutes(1L << (row.attempts() - 1));
+                if (!row.lastAttempt().plus(delay).isAfter(now)) {
+                    ids.add(row.id());
+                    if (ids.size() == BATCH_SIZE) {
+                        return ids;
+                    }
+                }
+            }
+            if (page.size() < BATCH_SIZE) {
+                break;
+            }
+            after = page.getLast();
         }
-        Duration delay = Duration.ofMinutes(1L << (attempts - 1));
-        return !publication.getLastPublicationDate().plus(delay).isAfter(now);
-    }
-
-    private boolean resubmit(Predicate<EventPublication> eligible, int limit) {
-        // Modulith applies its JDBC limit *before* the predicate. Cap dispatches after filtering
-        // so an older page of exhausted failures cannot hide a due or explicitly requested UUID.
-        var selected = new AtomicInteger();
-        failures.resubmit(ResubmissionOptions.defaults()
-                .withBatchSize(Integer.MAX_VALUE)
-                .withFilter(publication -> publication.getStatus() == EventPublication.Status.FAILED
-                        && !publication.isCompleted()
-                        && eligible.test(publication)
-                        && selected.getAndIncrement() < limit));
-        return selected.get() > 0;
+        return ids;
     }
 }
