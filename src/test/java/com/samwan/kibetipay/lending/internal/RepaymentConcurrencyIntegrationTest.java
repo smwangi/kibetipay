@@ -16,6 +16,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -102,21 +104,29 @@ class RepaymentConcurrencyIntegrationTest {
         assertCommissionMatchesCollectedRevenue();
     }
 
-    @Test
-    void partialReceiptDoesNotChangeWhenAnotherPaymentClosesTheLoan() {
+    @ParameterizedTest
+    @EnumSource(RepaymentService.Channel.class)
+    void partialReceiptDoesNotChangeWhenAnotherPaymentClosesTheLoan(RepaymentService.Channel channel) {
         String key = "partial-" + loanId;
-        var channel = RepaymentService.Channel.WALLET;
-        var first = repayments.repay(loanId, borrower, channel, kes(500_00), key);
+        String payer = borrower;
+        if (channel == RepaymentService.Channel.AGENT_CASH) {
+            wallets.deposit(agentUser, kes(1_000_00), "float-" + loanId);
+            payer = agentUser;
+        }
+        var first = repayments.repay(loanId, payer, channel, kes(500_00), key);
+        assertThat(first.replayed()).isFalse();
         assertThat(first.loanClosed()).isFalse();
         assertThat(first.outstanding()).isEqualTo(kes(outstanding()).toMajor().toPlainString());
-        var last = repayments.repay(loanId, borrower, channel, kes(outstanding()), "final-" + loanId);
+        var last = repayments.repay(loanId, borrower, RepaymentService.Channel.WALLET, kes(outstanding()),
+                "final-" + loanId);
         assertThat(last.loanClosed()).isTrue();
-        long paidBalance = balance(borrower);
+        long paidBalance = balance(payer);
 
-        var replay = repayments.repay(loanId, borrower, channel, kes(500_00), key);
+        var replay = repayments.repay(loanId, payer, channel, kes(500_00), key);
         assertThat(replay.replayed()).isTrue();
         assertThat(replay).usingRecursiveComparison().ignoringFields("replayed").isEqualTo(first);
-        assertThat(balance(borrower)).isEqualTo(paidBalance);
+        assertThat(balance(payer)).isEqualTo(paidBalance);
+        assertThat(count("SELECT count(*) FROM wallet_journal WHERE reference = 'loan:repay:" + key + "'")).isOne();
         assertThat(count("SELECT count(*) FROM lending_repayment WHERE loan_id = :id")).isEqualTo(2);
         assertCommissionMatchesCollectedRevenue();
     }
