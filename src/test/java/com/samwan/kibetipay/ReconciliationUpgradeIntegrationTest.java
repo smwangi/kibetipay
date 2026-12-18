@@ -32,7 +32,9 @@ class ReconciliationUpgradeIntegrationTest {
             postgres.start();
             var source = new DriverManagerDataSource(
                     postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
-            Flyway.configure().dataSource(source).locations("filesystem:" + previousRelease).load().migrate();
+            var initial = Flyway.configure().dataSource(source)
+                    .locations("filesystem:" + previousRelease).load().migrate();
+            assertThat(initial.migrationsExecuted).isEqualTo(22);
             var jdbc = JdbcClient.create(source);
             assertThat(jdbc.sql("SELECT version FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1")
                     .query(String.class).single()).isEqualTo("25");
