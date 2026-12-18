@@ -20,6 +20,12 @@ After acceptance the asynchronous decision saga scores the borrower (rechecking 
 
 The schedule is generated on disbursement using the product's flat interest, fee, tenor and instalment count. A borrower repays with `POST /api/loans/{id}/repayments`; an agent or upline records a cash collection with `POST /api/agents/me/collections`, debiting that agent's float wallet. Both require an idempotency key. With the loan locked, payments allocate oldest instalment first, then penalty, fee, interest and principal. Overpayments are rejected; the application does not allocate or refund excess payments. Matching retries return a receipt; changing the loan, payer, channel, amount or currency for a reused reference is rejected.
 
+V20 [freezes each receipt](../../../../../../../docs/specs/009-repayment-receipts.md) at payment time.
+Use loan detail for the current balance. A `409 historical_receipt_unavailable` means a payment
+was recorded before snapshots, not that it failed. Check the statement; do not submit a new key.
+Drain in-flight repayments and stop all old writers before running V20. Once V20 completes,
+start only upgraded writers. Older writers can post repayments without capturing a snapshot.
+
 Commissions are computed on collected interest and fees, split up agent lineage, and credited to agent wallets. `GET /api/agents/me/commissions` lists up to 200 credits with loan and repayment IDs. It is not an external payout statement. Defaults: `app.lending.commission-rate-bps=2000`, split `[60,40]`; other thresholds are in `application.yml`.
 
 ## Queries and daily processing
