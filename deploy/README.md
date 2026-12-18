@@ -73,23 +73,49 @@ FROM flyway_schema_history ORDER BY installed_rank;
 If V24 already succeeded, use the normal upgrade. Only for a database with successful
 V1 through V20, V23 and V25, no V24, and no other migrations or failed entries:
 
-1. Stop all writers, keep PostgreSQL running, and take a [verified backup](#verified-local-backups).
+1. From the release root, run `docker compose -f deploy/compose.yaml stop web api`.
+   Stop any other writers, keep PostgreSQL running, and take a [verified backup](#verified-local-backups).
    Rehearse on an isolated copy first. Use the V26 release's unmodified migration directory.
-2. With Flyway CLI 12.11 configured for that database and schema via protected configuration,
-   run from the release root. Confirm `info` shows only V24 missing below V25 and V26 pending.
-   Stop on any other gap, checksum mismatch or unexplained existing table.
+2. Run Flyway in a temporary container on the deployment's Compose network, without publishing
+   PostgreSQL. Use the actual project network if you overrode the project name. Prepare
+   `$HOME/flyway.conf` outside the checkout (mode `0600`) with
+   `flyway.url=jdbc:postgresql://postgres:5432/kibetipay`, `flyway.schemas=public`,
+   `flyway.user=kibetipay` and the deployment's `flyway.password`, one setting per line.
 
    ```bash
-   flyway -locations=filesystem:src/main/resources/db/migration -target=26 info
-   flyway -locations=filesystem:src/main/resources/db/migration -target=26 -outOfOrder=true migrate
-   flyway -locations=filesystem:src/main/resources/db/migration -target=26 validate
+   network=kibetipay-deploy_default
+   flyway26() {
+     docker run --rm --network "$network" --user "$(id -u):$(id -g)" \
+       --mount "type=bind,src=$PWD/src/main/resources/db/migration,dst=/release,readonly" \
+       --mount "type=bind,src=$HOME/flyway.conf,dst=/config/flyway.conf,readonly" \
+       redgate/flyway:12.11.0 -configFiles=/config/flyway.conf -locations=filesystem:/release -target=26 "$@"
+   }
+   flyway26 info
+   ```
+
+   Confirm `info` shows only V24 as `Ignored` below V25 and V26 as `Pending`. Stop on any other
+   gap, checksum mismatch or unexplained existing table.
+
+   ```bash
+   flyway26 -outOfOrder=true migrate && flyway26 validate
    ```
 
 3. Verify one successful entry each for V25, V24 and V26 in that installation order.
-   Start the API with normal strict validation, check readiness and run ledger
-   reconciliation before reopening traffic. Never persist `outOfOrder`, suppress
-   validation, rename an applied migration or edit history. On failure keep writers
-   stopped and preserve the database and backup for investigation.
+   Keep `web` stopped. Start only the API with normal strict validation and wait for
+   readiness. Then run a one-off curl client on the same network with no published
+   ports. Substitute your admin username and enter the password at the prompt.
+
+   ```bash
+   docker compose -f deploy/compose.yaml up -d --build --no-deps --wait api &&
+     docker run --rm -it --network "$network" curlimages/curl:8.18.0 \
+       --fail-with-body --user admin -X POST http://api:8080/api/admin/ledger/reconciliation
+   ```
+
+   Only after a successful response with all four mismatch counts zero and no samples,
+   reopen traffic with `docker compose -f deploy/compose.yaml up -d --build --no-deps web`.
+   Never persist `outOfOrder`, suppress validation, rename an applied migration or edit
+   history. On failure stop `web` and `api`, keep other writers stopped and preserve
+   the database and backup for investigation.
 
 **Loan processing (V17).** Stop all old API workers before migrating. Review `LEGACY_REVIEW`
 dates via `GET /api/admin/lending/jobs/eod`; old claims do not prove that penalties were applied.
