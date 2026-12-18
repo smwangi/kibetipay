@@ -14,6 +14,7 @@ import com.samwan.kibetipay.shared.id.Ids;
 import com.samwan.kibetipay.support.Race;
 import com.samwan.kibetipay.wallet.internal.ReconciliationCases.Case;
 import com.samwan.kibetipay.wallet.internal.ReconciliationCases.Event;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
@@ -49,6 +50,7 @@ class ReconciliationCasesIntegrationTest {
     @MockitoBean EmbeddingModel embeddingModel;
     @Autowired MockMvc mvc;
     @Autowired JdbcClient jdbc;
+    @Autowired MeterRegistry metrics;
     @Autowired LedgerReconciliation reconciliation;
     @Autowired ReconciliationCases cases;
 
@@ -128,6 +130,7 @@ class ReconciliationCasesIntegrationTest {
             mvc.perform(action(id, operation, "admin", "investigate").with(user("user")))
                     .andExpect(status().isForbidden());
             mvc.perform(action(id, operation, "admin", "   ")).andExpect(status().isBadRequest());
+            mvc.perform(action(id, operation, "admin", "note\\u0000text")).andExpect(status().isBadRequest());
             mvc.perform(action(id, operation, "admin", "x".repeat(501))).andExpect(status().isBadRequest());
             mvc.perform(action(id, operation, "admin", "investigate")
                             .content("{\"reason\":\"investigate\",\"owner\":\"other\",\"mismatches\":0}"))
@@ -158,14 +161,25 @@ class ReconciliationCasesIntegrationTest {
         assertThat(entries(journal)).isZero();
 
         addLegs(journal, "KES");
+        var cleanRuns = metrics.counter("kibetipay.reconciliation.runs", "scope", "ledger", "result", "clean");
+        var lastRun = metrics.get("kibetipay.reconciliation.last.run").tag("scope", "ledger").gauge();
+        var mismatches = metrics.get("kibetipay.reconciliation.mismatches")
+                .tags("scope", "ledger", "check", "unbalanced_journal").gauge();
+        double previousRuns = cleanRuns.count();
+        double previousRunTime = lastRun.value();
         // Bypass HTTP validation to force a failed event insert after the clean recheck.
         assertThatThrownBy(() -> reconciliation.close(id, claimed.owner(), ""))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(cases.get(id).closedAt()).isNull();
         assertThat(cases.get(id).mismatches()).isOne();
+        assertThat(cleanRuns.count()).isEqualTo(previousRuns);
+        assertThat(lastRun.value()).isEqualTo(previousRunTime);
+        assertThat(mismatches.value()).isOne();
 
         var closures = Race.run(4, 4, i -> () -> reconciliation.close(id, claimed.owner(), "verified-" + i));
         Case closed = winner(closures, "case_closed");
+        assertThat(cleanRuns.count()).isEqualTo(previousRuns + 1);
+        assertThat(mismatches.value()).isZero();
         assertThat(closed.closedAt()).isEqualTo(closed.lastCheckedAt()).isNotNull();
         assertThat(cases.get(id)).isEqualTo(closed);
         assertThat(cases.list(false, null, 10).items()).isEmpty();

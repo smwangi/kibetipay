@@ -1,6 +1,7 @@
 package com.samwan.kibetipay.wallet.internal;
 
 import com.samwan.kibetipay.shared.error.DomainException;
+import com.samwan.kibetipay.shared.observability.AfterCommit;
 import com.samwan.kibetipay.wallet.internal.ReconciliationCases.Case;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -97,15 +99,19 @@ class LedgerReconciliation {
 
     @Observed(name = "ledger.reconciliation")
     Report run() {
+        return serializedRun(this::checkAndRecord);
+    }
+
+    // Queue locally before borrowing a connection; the advisory lock serializes across instances.
+    private synchronized <T> T serializedRun(Supplier<T> action) {
         return tx.execute(status -> {
             cases.lockRuns();
-            return checkAndRecord();
+            return action.get();
         });
     }
 
     Case close(UUID id, String actor, String reason) {
-        Case result = tx.execute(status -> {
-            cases.lockRuns();
+        Case result = serializedRun(() -> {
             Case current = cases.requireOwner(id, actor);
             Report report = checkAndRecord();
             return cases.finishRecheck(current, report, reason);
@@ -166,7 +172,12 @@ class LedgerReconciliation {
 
         var report = new Report(Instant.now(clock), Map.copyOf(counts), List.copyOf(samples));
         cases.record(report);
-        counts.forEach((check, n) -> gauges.get(check).set(n));
+        AfterCommit.run(() -> publish(report));
+        return report;
+    }
+
+    private void publish(Report report) {
+        report.mismatches().forEach((check, n) -> gauges.get(check).set(n));
         lastRunEpochSeconds.set(report.checkedAt().getEpochSecond());
         metrics.counter("kibetipay.reconciliation.runs", "scope", "ledger",
                 "result", report.clean() ? "clean" : "mismatch").increment();
@@ -183,7 +194,6 @@ class LedgerReconciliation {
                         .log("Ledger reconciliation mismatch ({}): {} {}", f.check(), f.subject(), f.detail());
             }
         }
-        return report;
     }
 
     private void collect(String check, String sql, Map<String, Long> counts, List<Finding> samples) {

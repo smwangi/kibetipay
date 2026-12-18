@@ -8,6 +8,7 @@ import com.samwan.kibetipay.wallet.internal.ReconciliationCases.Case;
 import com.samwan.kibetipay.wallet.internal.ReconciliationCases.Event;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.UUID;
@@ -54,7 +55,7 @@ class LedgerReconciliationController {
         return cases.history(id, before == null ? Long.MAX_VALUE : before, Page.clampLimit(limit));
     }
 
-    record Action(@NotBlank @Size(max = 500) String reason) {
+    record Action(@NotBlank @Size(max = 500) @Pattern(regexp = "[^\\x00]*") String reason) {
         @JsonAnySetter
         void rejectUnknown(String field, Object value) {
             throw new IllegalArgumentException("Unexpected reconciliation field: " + field);
