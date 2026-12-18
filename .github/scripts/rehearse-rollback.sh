@@ -12,7 +12,7 @@ candidate=$(git rev-parse HEAD)
 
 run=kibetipay-rollback-$(openssl rand -hex 12)
 phase=build
-api='' db='' client='' network='' old_image='' new_image=''
+api='' db='' client='' network='' old_image='' new_image='' build_dir=''
 cleanup() {
     local rc=$? id
     if (( rc != 0 )); then
@@ -26,14 +26,21 @@ cleanup() {
     for id in "$new_image" "$old_image"; do
         if [[ -n $id ]]; then docker image rm --no-prune "$id" >/dev/null || rc=1; fi
     done
+    if [[ -n $build_dir ]]; then
+        rm -f "$build_dir/image-id" && rmdir "$build_dir" || rc=1
+    fi
     exit "$rc"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP TERM INT
+build_dir=$(mktemp -d)
 
 build() {
     git archive "$1" Dockerfile .dockerignore pom.xml src |
-        docker build --quiet --label "org.opencontainers.image.revision=$1" --label "rollback.run=$run" -
+        docker build --progress=plain --iidfile "$build_dir/image-id" \
+            --label "org.opencontainers.image.revision=$1" --label "rollback.run=$run" - >&2 || return
+    cat "$build_dir/image-id"
+    rm "$build_dir/image-id"
 }
 echo "Building previous $previous and candidate $candidate ($run)"
 old_image=$(build "$previous")
