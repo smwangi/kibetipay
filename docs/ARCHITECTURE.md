@@ -116,6 +116,10 @@ no second `TransferCompleted` event is emitted. Statements show the compensating
 transfer-based read models continue to describe the original gross movement.
 
 ## 4. Ledger design (the part interviewers poke at)
+
+See [account and transaction lifecycle policies](specs/021-lifecycle-policies.md) for
+finality, freezes, recovery and unsupported account operations.
+
 - Amounts are `long` minor units + ISO currency. Never `double`.
 - A **journal** = one business event; it owns ≥ 2 **entries**, and debits must equal credits
   (`Journal.assertBalanced`). Entries are append-only (`@Immutable`); corrections are reversal journals.
