@@ -52,4 +52,7 @@ Includes exhausted work; zero when empty. Scrapes do not query the database.
 `OutboxRecoveryIntegrationTest` uses disposable PostgreSQL 17, a synthetic transactional event,
 the real JDBC registry and secured HTTP requests. Verify one-shot failure and recovery in the
 same context, concurrent sweeps, stale vs fresh work, backoff and exhaustion, restricted review,
-target-only replay, oldest age and completed-only pruning. Run alongside `ModularityTests`.
+target-only replay, oldest age and completed-only pruning. Real `TransferRequested` deliveries
+exercise a failed first attempt and a stale retry overlapping the original delivery. Both must
+complete on attempt 2 with one journal and wallet balances matching the ledger. Run alongside
+`ModularityTests`.

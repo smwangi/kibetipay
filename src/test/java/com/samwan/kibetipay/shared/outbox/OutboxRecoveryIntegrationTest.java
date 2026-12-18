@@ -2,6 +2,8 @@ package com.samwan.kibetipay.shared.outbox;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -9,14 +11,27 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.samwan.kibetipay.TestcontainersConfig;
+import com.samwan.kibetipay.risk.RiskApi;
+import com.samwan.kibetipay.risk.RiskApi.RiskDecision;
+import com.samwan.kibetipay.risk.RiskApi.RiskRequest;
+import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.support.Race;
+import com.samwan.kibetipay.transfer.TransferEvents.TransferRequested;
+import com.samwan.kibetipay.transfer.internal.command.TransferCommandHandler;
+import com.samwan.kibetipay.transfer.internal.command.TransferCommandHandler.InitiateTransfer;
+import com.samwan.kibetipay.wallet.WalletApi;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,6 +61,9 @@ class OutboxRecoveryIntegrationTest {
     private static final String REPLAY = FAILED + "/{id}/replay";
 
     @MockitoBean EmbeddingModel embeddingModel;
+    @MockitoBean RiskApi risk;
+    @Autowired TransferCommandHandler transfers;
+    @Autowired WalletApi wallets;
     @Autowired ApplicationEventPublisher publisher;
     @Autowired TransactionTemplate transactions;
     @Autowired JdbcClient jdbc;
@@ -90,10 +108,7 @@ class OutboxRecoveryIntegrationTest {
                 .query(UUID.class).single();
         recovery.recover();
         assertThat(attempts(id)).isOne();
-        jdbc.sql("""
-                UPDATE event_publication SET publication_date = now() - interval '2 minutes',
-                       last_resubmission_date = now() - interval '2 minutes' WHERE id = ?
-                """).param(id).update();
+        agePublication(id);
         Race.run(4, 4, i -> () -> {
             recovery.recover();
             return true;
@@ -103,6 +118,102 @@ class OutboxRecoveryIntegrationTest {
         assertThat(Listener.calls).hasValue(2);
         assertThat(Listener.otherCalls).hasValue(1);
         mvc.perform(post(REPLAY, id).with(user("ops").roles("ADMIN"))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @Tag("financial")
+    void retriesFailedTransferAndPostsExactlyOnce() {
+        when(risk.assess(any())).thenThrow(new IllegalStateException("Injected risk failure"))
+                .thenAnswer(call -> approve(call.getArgument(0)));
+        var transfer = initiateTransfer();
+        awaitFailed(transfer.publication());
+        assertThat(attempts(transfer.publication())).isOne();
+        assertThat(wallets.get(transfer.sender(), "KES").balance().minor()).isEqualTo(10_000);
+
+        agePublication(transfer.publication());
+        recovery.recover();
+
+        assertCompleted(transfer.publication(), 2);
+        assertSettledOnce(transfer);
+    }
+
+    @Test
+    @Tag("financial")
+    void staleTransferRetrySettlesWhileOriginalDeliveryIsStillRunning() throws Exception {
+        var original = new CompletableFuture<Thread>();
+        var release = new CountDownLatch(1);
+        when(risk.assess(any())).thenAnswer(call -> {
+            if (original.complete(Thread.currentThread())) {
+                assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
+            }
+            return approve(call.getArgument(0));
+        });
+
+        var transfer = initiateTransfer();
+        var worker = original.get(10, TimeUnit.SECONDS);
+        try {
+            agePublication(transfer.publication());
+            awaitFailed(transfer.publication());
+            recovery.recover();
+            assertCompleted(transfer.publication(), 2);
+            assertSettledOnce(transfer);
+        } finally {
+            release.countDown();
+        }
+        assertThat(worker.join(Duration.ofSeconds(10))).isTrue();
+        assertCompleted(transfer.publication(), 2);
+        assertSettledOnce(transfer);
+    }
+
+    private record TransferCase(UUID id, UUID publication, String sender, String recipient) {}
+
+    private TransferCase initiateTransfer() {
+        String sender = "sender-" + UUID.randomUUID();
+        String recipient = "recipient-" + UUID.randomUUID();
+        wallets.open(sender, "KES");
+        wallets.open(recipient, "KES");
+        wallets.deposit(sender, Money.of(10_000, "KES"), "deposit:" + sender);
+        var id = transfers.initiate(new InitiateTransfer(sender, recipient, Money.of(2_500, "KES"),
+                "outbox", "transfer:" + sender)).transferId();
+        var publication = jdbc.sql("""
+                SELECT id FROM event_publication
+                WHERE event_type = ? AND serialized_event::jsonb ->> 'transferId' = ?
+                """).param(TransferRequested.class.getName()).param(id.toString()).query(UUID.class).single();
+        return new TransferCase(id, publication, sender, recipient);
+    }
+
+    private static RiskDecision approve(RiskRequest request) {
+        return new RiskDecision(request.transactionId(), 0, RiskDecision.Outcome.APPROVE, List.of(), "test");
+    }
+
+    private void awaitFailed(UUID id) {
+        await().untilAsserted(() -> assertThat(jdbc.sql("SELECT status FROM event_publication WHERE id = ?")
+                .param(id).query(String.class).single()).isEqualTo("FAILED"));
+    }
+
+    private void agePublication(UUID id) {
+        jdbc.sql("""
+                UPDATE event_publication SET publication_date = now() - interval '16 minutes',
+                       last_resubmission_date = now() - interval '16 minutes' WHERE id = ?
+                """).param(id).update();
+    }
+
+    private void assertSettledOnce(TransferCase transfer) {
+        assertThat(jdbc.sql("""
+                SELECT count(*) FROM transfer t JOIN wallet_journal j ON j.id = t.journal_id
+                WHERE t.id = ? AND t.status = 'COMPLETED' AND j.reference = ?
+                """).param(transfer.id()).param("transfer:" + transfer.id()).query(Integer.class).single()).isOne();
+        assertBalance(transfer.sender(), 7_500);
+        assertBalance(transfer.recipient(), 2_500);
+    }
+
+    private void assertBalance(String owner, long expected) {
+        var entries = jdbc.sql("""
+                SELECT sum(CASE e.direction WHEN 'CREDIT' THEN e.amount_minor ELSE -e.amount_minor END)
+                FROM wallet_ledger_entry e JOIN wallet_account w ON w.id = e.wallet_id
+                WHERE w.owner_id = ? AND w.currency = 'KES'
+                """).param(owner).query(Long.class).single();
+        assertThat(wallets.get(owner, "KES").balance().minor()).isEqualTo(expected).isEqualTo(entries);
     }
 
     @Test
