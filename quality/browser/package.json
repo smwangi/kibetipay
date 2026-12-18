@@ -1,0 +1,11 @@
+{
+  "name": "kibetipay-browser-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test --workers=1 --reporter=list"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}
