@@ -53,8 +53,12 @@ class TopUpCapabilitiesIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.simulatedDepositEnabled").value(false))
                 .andExpect(jsonPath("$.mobileMoneyEnabled").value(false));
-        mvc.perform(deposit("12.34").with(user(owner))).andExpect(status().isForbidden());
-        mvc.perform(collection().with(user(owner))).andExpect(status().isForbidden());
+        mvc.perform(deposit("12.34").with(user(owner)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("simulated_deposit_disabled"));
+        mvc.perform(collection().with(user(owner)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("mobile_money_top_up_disabled"));
         mvc.perform(get(COLLECTIONS).with(user(owner)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isEmpty());
