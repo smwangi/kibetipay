@@ -17,6 +17,13 @@ public abstract class DomainException extends RuntimeException {
         return code;
     }
 
+    /** 403: the operation is forbidden by policy. */
+    public static class Forbidden extends DomainException {
+        public Forbidden(String code, String message) {
+            super(code, message);
+        }
+    }
+
     /** 404 */
     public static class NotFound extends DomainException {
         public NotFound(String code, String message) {

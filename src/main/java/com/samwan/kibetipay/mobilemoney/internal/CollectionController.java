@@ -1,6 +1,7 @@
 package com.samwan.kibetipay.mobilemoney.internal;
 
 import com.samwan.kibetipay.mobilemoney.MobileMoneyGateway.Msisdn;
+import com.samwan.kibetipay.shared.error.DomainException;
 import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.shared.paging.Page;
 import com.samwan.kibetipay.shared.security.CurrentUser;
@@ -26,7 +27,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 class CollectionController {
@@ -48,7 +48,7 @@ class CollectionController {
     CollectionService.Result initiate(@RequestHeader("Idempotency-Key") @Pattern(regexp = "[A-Za-z0-9-]{8,64}") String key,
                                       @Valid @RequestBody Request request) {
         if (!topUps.capabilities().mobileMoneyEnabled()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Mobile money top-ups are disabled.");
+            throw new DomainException.Forbidden("mobile_money_top_up_disabled", "Mobile money top-ups are disabled.");
         }
         return collections.initiate(CurrentUser.id(), key, request.msisdn(), Money.ofMajor(request.amount(), wallets.defaultCurrency()));
     }

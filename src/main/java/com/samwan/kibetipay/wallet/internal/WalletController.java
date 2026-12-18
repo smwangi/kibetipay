@@ -1,5 +1,6 @@
 package com.samwan.kibetipay.wallet.internal;
 
+import com.samwan.kibetipay.shared.error.DomainException;
 import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.shared.paging.Page;
 import com.samwan.kibetipay.shared.security.CurrentUser;
@@ -29,7 +30,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/wallets")
@@ -66,7 +66,7 @@ class WalletController {
     PostingReceipt deposit(@RequestHeader("Idempotency-Key") String idempotencyKey,
                            @Valid @RequestBody DepositRequest body) {
         if (!topUps.capabilities().simulatedDepositEnabled()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Simulated deposits are disabled.");
+            throw new DomainException.Forbidden("simulated_deposit_disabled", "Simulated deposits are disabled.");
         }
         var amount = Money.ofMajor(body.amount(), props.defaultCurrency());
         return wallets.deposit(CurrentUser.id(), amount, "deposit:" + CurrentUser.id() + ":" + idempotencyKey);

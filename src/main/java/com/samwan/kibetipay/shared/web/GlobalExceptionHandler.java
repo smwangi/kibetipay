@@ -20,6 +20,11 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    @ExceptionHandler(DomainException.Forbidden.class)
+    ProblemDetail forbidden(DomainException ex) {
+        return problem(HttpStatus.FORBIDDEN, ex);
+    }
+
     @ExceptionHandler(DomainException.NotFound.class)
     ProblemDetail notFound(DomainException ex) {
         return problem(HttpStatus.NOT_FOUND, ex);

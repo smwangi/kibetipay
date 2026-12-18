@@ -23,8 +23,10 @@ function TopUpMethods() {
   const { data, error, isLoading } = useTopUpCapabilities();
   const [mode, setMode] = useState<"mobile" | "simulated">("mobile");
 
-  if (isLoading) return <Loading label="Checking top-up options…" />;
-  if (error) return <Notice tone="danger">Could not check top-up options. Please try again later.</Notice>;
+  if (!data) {
+    if (error) return <Notice tone="danger">Could not check top-up options. Please try again later.</Notice>;
+    if (isLoading) return <Loading label="Checking top-up options…" />;
+  }
   const mobile = data?.mobileMoneyEnabled === true;
   const simulated = data?.simulatedDepositEnabled === true;
   if (!mobile && !simulated) return <Notice>Top-ups are not available in this environment.</Notice>;
