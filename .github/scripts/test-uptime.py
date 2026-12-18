@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import time
@@ -36,6 +37,23 @@ serve(3000, '/login', process.argv[1], 'text/html; charset=utf-8',
 
 def docker(*args):
     return subprocess.check_output(["docker", *args], text=True, timeout=60).strip()
+
+
+class LoginTest(unittest.TestCase):
+    def test_login_elements(self):
+        login = runpy.run_path(PROBE)["login"]
+        markers = '<title>Sign in · KibetiPay</title><h1 class="title">Sign in to your wallet</h1>'.encode()
+        outage = b"<title>Unavailable</title><h1>Offline</h1>"
+        self.assertTrue(login(b"text/html", markers))
+        self.assertFalse(login(b"text/html", outage + b"<!--" + markers + b"-->"))
+        self.assertFalse(login(b"text/html", outage + b"<script>" + markers + b"</script>"))
+
+    def test_incomplete_heading_tags(self):
+        login = runpy.run_path(PROBE)["login"]
+        body = "<title>Sign in · KibetiPay</title>".encode() + b"<h1 " * 250_000
+        start = time.monotonic()
+        self.assertFalse(login(b"text/html", body))
+        self.assertLess(time.monotonic() - start, 5)
 
 
 class UptimeTest(unittest.TestCase):

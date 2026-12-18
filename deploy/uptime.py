@@ -3,6 +3,7 @@
 
 import concurrent.futures
 import datetime
+from html.parser import HTMLParser
 import json
 import os
 import re
@@ -11,12 +12,46 @@ import sys
 import time
 
 
+class LoginParser(HTMLParser):
+    expected = {"title": "Sign in · KibetiPay", "h1": "Sign in to your wallet"}
+    overlapping_tag = re.compile(r"<[^<>]*<")
+
+    def __init__(self):
+        super().__init__()
+        self.found = set()
+        self.current = None
+        self.text = []
+
+    def parse_starttag(self, i):
+        # HTMLParser can otherwise rescan incomplete tags as attributes of earlier tags.
+        if self.overlapping_tag.match(self.rawdata, i):
+            raise ValueError("Overlapping tags")
+        return super().parse_starttag(i)
+
+    def handle_starttag(self, tag, attrs):
+        self.current = tag if tag in self.expected else None
+        self.text = []
+
+    def handle_data(self, data):
+        if self.current:
+            self.text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == self.current and "".join(self.text) == self.expected[tag]:
+            self.found.add(tag)
+        self.current = None
+
+
 def login(media, body):
-    return (
-        media == b"text/html"
-        and "<title>Sign in · KibetiPay</title>".encode() in body
-        and re.search(rb"<h1\b[^>]*>Sign in to your wallet</h1>", body) is not None
-    )
+    if media != b"text/html":
+        return False
+    parser = LoginParser()
+    try:
+        parser.feed(body.decode("utf-8"))
+        parser.close()
+    except (ValueError, AssertionError):
+        return False
+    return parser.found == parser.expected.keys()
 
 
 def ready(media, body):
