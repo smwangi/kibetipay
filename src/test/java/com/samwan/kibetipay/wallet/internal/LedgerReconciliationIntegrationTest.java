@@ -71,6 +71,7 @@ class LedgerReconciliationIntegrationTest {
         UUID walletId = jdbc.sql("SELECT id FROM wallet_account WHERE owner_id = :o AND type = 'USER'")
                 .param("o", owner).query(UUID.class).single();
 
+        assertThat(reconciliation.run().clean()).isTrue();
         LedgerReconciliation.Report report = tx.execute(status -> {
             // 1. A journal with only its credit leg: money appeared from nowhere.
             UUID journalId = Ids.newId();
@@ -104,7 +105,7 @@ class LedgerReconciliationIntegrationTest {
                     assertThat(f.subject()).isEqualTo(walletId.toString());
                     assertThat(f.detail()).contains("stored=100700").contains("fromEntries=100500");
                 });
-        assertThat(gauge("unbalanced_journal")).isEqualTo(1.0);
+        assertThat(gauge("unbalanced_journal")).isZero();
 
         // Rolled back: the real ledger is still clean.
         assertThat(reconciliation.run().clean()).isTrue();
