@@ -109,11 +109,11 @@ final class AdminAuditFilter extends OncePerRequestFilter {
     }
 
     private static @Nullable UUID parseId(@Nullable String value) {
-        if (value == null || value.length() != 36) {
+        if (value == null) {
             return null;
         }
         try {
-            return UUID.fromString(value);
+            return UUID.fromString(value.trim());
         } catch (IllegalArgumentException ignored) {
             return null;
         }

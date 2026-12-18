@@ -3,6 +3,7 @@ package com.samwan.kibetipay.adminaudit.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.doThrow;
 
 import com.samwan.kibetipay.TestcontainersConfig;
 import com.samwan.kibetipay.adminaudit.internal.AdminAuditLog.Entry;
@@ -17,16 +18,20 @@ import java.util.Base64;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
@@ -47,6 +52,7 @@ class AdminAuditIntegrationTest {
     private static final String ADMIN = "operator";
 
     @MockitoBean EmbeddingModel embeddingModel;
+    @MockitoSpyBean AdminAuditLog audit;
     @Autowired JdbcClient jdbc;
     @Autowired ObjectMapper mapper;
     @Value("${local.server.port}") int port;
@@ -71,6 +77,40 @@ class AdminAuditIntegrationTest {
                 .param("id", entry.id()).query(String.class).single())
                 .doesNotContain("private-user", "query-secret", "Private Example", "712345678",
                         "key-secret", "test-password", "Basic ", "spoofed");
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void auditFailurePreservesSuccessfulResponseAndCommittedProfile(CapturedOutput output) throws Exception {
+        int before = count();
+        doThrow(new IllegalStateException("audit-store-secret"))
+                .when(audit).append(ADMIN, "PUT /api/admin/customers/{userId}", null, 200);
+
+        var response = send(ADMIN, "PUT", "/api/admin/customers/member?note=query-secret",
+                """
+                {"fullName":"Saved Example","phone":"0798765432"}
+                """);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(mapper.readTree(response.body()).get("fullName").asString()).isEqualTo("Saved Example");
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertThat(output.getAll())
+                .contains("Failed to persist admin request audit (IllegalStateException)"));
+        assertThat(output.getAll()).doesNotContain("audit-store-secret", "query-secret", "key-secret",
+                "Saved Example", "798765432", "test-password");
+        assertThat(count()).isEqualTo(before);
+
+        var profile = send("member", "GET", "/api/customers/me", "");
+        assertThat(profile.statusCode()).isEqualTo(200);
+        assertThat(mapper.readTree(profile.body())).isEqualTo(mapper.readTree(response.body()));
+    }
+
+    @Test
+    void abbreviatedPaddedUuidRecordsTheTargetAcceptedByMvc() throws Exception {
+        int before = count();
+        String path = "/api/admin/transfers/%20abcdef01-2-4000-8000-123456789ab%20/reversals";
+        assertThat(send(ADMIN, "POST", path, "{\"reason\":\"example\"}").statusCode()).isEqualTo(404);
+        awaitCount(before + 1);
+        assertThat(history("?limit=1").items().getFirst().targetId())
+                .isEqualTo(UUID.fromString("abcdef01-0002-4000-8000-0123456789ab"));
     }
 
     @Test

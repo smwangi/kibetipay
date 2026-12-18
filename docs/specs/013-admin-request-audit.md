@@ -1,6 +1,6 @@
 # 013 · Administrator request audit
 
-Priority: P1-5 · Owner: adminaudit · Migration: V22
+Priority: P1-5 · Owner: adminaudit · Migration: V26
 
 ## Scope and privacy
 
@@ -20,7 +20,8 @@ idempotency keys, bodies, exception details or response data.
 
 `adminaudit` owns `admin_request_audit`; no domain table access or foreign keys. PostgreSQL
 rejects updates, deletes and truncation. This does not protect against a privileged operator
-changing the schema. Apply V20 and V21 before V22 in shared deployments.
+changing the schema. Deploy V26 from the merged migration history after all earlier
+migrations through V25. Resequence any late additions above V26 before deployment.
 
 `GET /api/admin/audit?limit=50&cursor=…` requires ADMIN. Returns `items` and `nextCursor`,
 newest first by `(recordedAt, id)`. Omit the cursor initially and pass the returned cursor
