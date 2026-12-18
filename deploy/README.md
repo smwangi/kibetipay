@@ -58,8 +58,8 @@ docker compose -f deploy/compose.yaml down               # stop; data stays in t
 **Backups.** [Enable verified daily backups](#verified-local-backups) and run one before each
 upgrade. Rolling back code doesn't roll back Flyway migrations.
 
-**Upgrades.** Pull, then `up -d --build`. The API runs pending Flyway migrations on start, and the web app
-waits for the API's readiness check.
+**Upgrades.** Follow the [release and rollback procedure](#api-release-and-rollback).
+The API runs pending Flyway migrations on start, and the web app waits for API readiness.
 
 **Loan processing (V17).** Stop all old API workers before migrating. Review `LEGACY_REVIEW`
 dates via `GET /api/admin/lending/jobs/eod`; old claims do not prove that penalties were applied.
@@ -84,6 +84,52 @@ an admin can trigger a run from inside the network:
 ```bash
 docker compose -f deploy/compose.yaml exec web node -e "fetch('http://api:8080/api/admin/ledger/reconciliation',{method:'POST',headers:{Authorization:'Basic '+Buffer.from(process.argv[1]).toString('base64')}}).then(r=>r.text()).then(console.log)" 'admin:<password>'
 ```
+
+## API release and rollback
+
+Require the **Deployment rollback** check on PRs to `master`. It tests the base SHA
+against the PR merge commit. Before release, run it again via **Actions → Deployment
+rollback → Run workflow** on the intended candidate ref with the full commit SHA of
+the **actually deployed** version. Check both SHAs in the log. Local equivalent
+from the candidate checkout (Bash, Git, Docker, OpenSSL and jq):
+
+```bash
+.github/scripts/rehearse-rollback.sh "$(git rev-parse '<previous-release>^{commit}')"
+```
+
+The [drill](../docs/specs/026-deployment-rollback.md) builds committed sources, not
+local edits. It uses synthetic data and tests one API rollback and payment path,
+not web compatibility, every module, external providers, mixed-version writers,
+production-scale migrations or recovery from data loss. Rebuilt images may differ
+from deployed binaries. Keep the original images. A failed drill blocks release:
+inspect the failing stage, fix compatibility and rerun. Prefer additive changes;
+defer destructive changes until no supported rollback depends on the old schema.
+
+1. Record release SHAs, running image IDs (`docker compose -f deploy/compose.yaml images`),
+   configuration, currency, project and overlays. Preserve the **full** running image IDs
+   (`docker inspect -f '{{.Image}}' "$(docker compose -f deploy/compose.yaml ps -q api)"`,
+   likewise for `web`) under unique release tags before rebuilding. Keep the matching
+   Compose files and private environment securely. Pause traffic and stop web, then all
+   API workers. Leave Postgres running, take a [verified backup](#verified-local-backups)
+   and review the module-specific upgrade restrictions above.
+2. Build the candidate from the recorded commit. Using the same project and overlays,
+   start just the API (`docker compose -f deploy/compose.yaml up -d --no-deps --wait api`).
+   Check migration logs, readiness, known payment references and balances, and run
+   [admin reconciliation](#operating-it) before admitting traffic. The example uses
+   `exec web`; while web is stopped use `run --rm --no-deps web node ...` instead.
+   Start web only after those checks pass.
+3. To revert, keep traffic stopped and stop **all** candidate workers. Check that the
+   tested pair, installed migrations and data are compatible, including pending jobs
+   and outbox events. With matching configuration and the **same** project/database,
+   override `services.api.image` and `services.web.image` with the retained release
+   tags in a final Compose override. Verify IDs, then `up -d --no-deps --no-build
+   --pull never --wait api` with that file included. Repeat step 2's checks, then
+   start the matching web image with the same flags. Never blindly resend payments.
+4. If migrations are partial, compatibility is uncertain or checks fail, keep writers
+   offline, preserve evidence and roll forward with a compatible fix. Never disable
+   Flyway validation, undo migrations, use `down -v` or restore over the live book.
+   A [separate recovery project](#recovery-drill-and-cutover) is a last resort for
+   data loss, not an application rollback: later payments may be missing.
 
 ## Verified local backups
 
