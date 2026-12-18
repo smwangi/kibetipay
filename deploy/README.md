@@ -61,6 +61,36 @@ upgrade. Rolling back code doesn't roll back Flyway migrations.
 **Upgrades.** Pull, then `up -d --build`. The API runs pending Flyway migrations on start, and the web app
 waits for the API's readiness check.
 
+**One-time V25 upgrade check.** The transfer disputes release shipped V25 before the
+reconciliation cases migration V24. Fresh installations and databases still below V24
+upgrade normally. If V25 is installed, check the history before upgrading:
+
+```sql
+SELECT installed_rank, version, description, success
+FROM flyway_schema_history ORDER BY installed_rank;
+```
+
+If V24 already succeeded, use the normal upgrade. Only for a database with successful
+V1 through V20, V23 and V25, no V24, and no other migrations or failed entries:
+
+1. Stop all writers, keep PostgreSQL running, and take a [verified backup](#verified-local-backups).
+   Rehearse on an isolated copy first. Use the V26 release's unmodified migration directory.
+2. With Flyway CLI 12.11 configured for that database and schema via protected configuration,
+   run from the release root. Confirm `info` shows only V24 missing below V25 and V26 pending.
+   Stop on any other gap, checksum mismatch or unexplained existing table.
+
+   ```bash
+   flyway -locations=filesystem:src/main/resources/db/migration -target=26 info
+   flyway -locations=filesystem:src/main/resources/db/migration -target=26 -outOfOrder=true migrate
+   flyway -locations=filesystem:src/main/resources/db/migration -target=26 validate
+   ```
+
+3. Verify one successful entry each for V25, V24 and V26 in that installation order.
+   Start the API with normal strict validation, check readiness and run ledger
+   reconciliation before reopening traffic. Never persist `outOfOrder`, suppress
+   validation, rename an applied migration or edit history. On failure keep writers
+   stopped and preserve the database and backup for investigation.
+
 **Loan processing (V17).** Stop all old API workers before migrating. Review `LEGACY_REVIEW`
 dates via `GET /api/admin/lending/jobs/eod`; old claims do not prove that penalties were applied.
 Never delete a claim or checkpoint. For a failed run, correct the cause and let the next five-minute
