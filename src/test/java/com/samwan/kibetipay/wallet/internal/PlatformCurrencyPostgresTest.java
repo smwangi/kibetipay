@@ -2,6 +2,7 @@ package com.samwan.kibetipay.wallet.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.samwan.kibetipay.shared.money.CurrencyRegistry;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -23,8 +24,18 @@ class PlatformCurrencyPostgresTest {
                 new CurrencyRegistry(List.of("USD")));
         transactions.executeWithoutResult(s -> usd.initialize());
         transactions.executeWithoutResult(s -> usd.initialize());
-        assertThat(jdbc.sql("SELECT count(*) FROM wallet_account WHERE type = 'SYSTEM' AND currency = 'USD'")
-                .query(Long.class).single()).isEqualTo(6);
+
+        assertThat(jdbc.sql("SELECT owner_id FROM wallet_account WHERE type = 'SYSTEM' AND currency = 'USD'")
+                .query(String.class).list())
+                .containsExactlyInAnyOrder(
+                        "system:float",
+                        "system:lending-pool",
+                        "system:interest-income",
+                        "system:fee-income",
+                        "system:penalty-income",
+                        "system:commission-expense",
+                        "system:suspense");
+
         var tzs = new PlatformCurrencyInitializer(jdbc, new LedgerProperties("TZS", null), transactions,
                 new CurrencyRegistry(List.of("TZS")));
         assertThatThrownBy(() -> transactions.executeWithoutResult(s -> tzs.initialize()))
