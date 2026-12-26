@@ -4,6 +4,7 @@ import com.samwan.kibetipay.risk.RiskApi;
 import com.samwan.kibetipay.risk.RiskApi.RiskDecision;
 import com.samwan.kibetipay.risk.RiskApi.RiskRequest;
 import com.samwan.kibetipay.shared.error.DomainException;
+import com.samwan.kibetipay.shared.observability.AfterCommit;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferCompleted;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferFailed;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferHeldForReview;
@@ -32,8 +33,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * row lock on the transfer and checks the status it expects, so approve, decline and failure can
  * never overtake each other. Settlement posts to the ledger and marks the transfer COMPLETED in
  * that same transaction: the wallet module joins it, so the money moves if and only if the
- * transfer completes. Lock order is always transfer row, then the ledger's reference lock, then
- * wallet rows.
+ * transfer completes. Lock order is transfer row, sender/currency limit lock when enabled,
+ * ledger reference lock, then wallet rows.
  *
  * <p>If the process crashes, nothing half-done is committed. On the automatic path Spring Modulith
  * republishes the incomplete event on restart and the saga resumes: risk returns its stored
@@ -50,15 +51,18 @@ class TransferProcessor {
     private final ApplicationEventPublisher events;
     private final TransactionTemplate tx;
     private final TransferTelemetry telemetry;
+    private final TransferLimits limits;
 
     TransferProcessor(TransferRepository transfers, RiskApi risk, WalletApi wallets,
-                      ApplicationEventPublisher events, TransactionTemplate tx, TransferTelemetry telemetry) {
+                      ApplicationEventPublisher events, TransactionTemplate tx, TransferTelemetry telemetry,
+                      TransferLimits limits) {
         this.transfers = transfers;
         this.risk = risk;
         this.wallets = wallets;
         this.events = events;
         this.tx = tx;
         this.telemetry = telemetry;
+        this.limits = limits;
     }
 
     /**
@@ -109,7 +113,16 @@ class TransferProcessor {
         record Settled(Transfer transfer, UUID journalId) {}
         Settled settled;
         try {
-            settled = tx.execute(s -> lockExpecting(transferId, expected).map(t -> {
+            settled = tx.execute(s -> {
+                var t = lockExpecting(transferId, expected).orElse(null);
+                if (t == null) {
+                    return null;
+                }
+                var exceeded = limits.checkSettlement(t);
+                if (exceeded.isPresent()) {
+                    rejectLocked(t, score, exceeded.get(), RejectionStage.LIMIT);
+                    return null;
+                }
                 WalletApi.PostingReceipt receipt;
                 try {
                     // Joins this transaction (default propagation): no separate commit for the ledger.
@@ -123,7 +136,7 @@ class TransferProcessor {
                         t.amount().minor(), t.amount().currencyCode(), t.note(),
                         t.riskScore() == null ? 0 : t.riskScore(), Instant.now()));
                 return new Settled(t, receipt.journalId());
-            }).orElse(null));
+            });
         } catch (PostingRefused refused) {
             // Funds spent elsewhere since the request, wallet frozen, etc. A final outcome, not a retry.
             fail(transferId, refused.code, expected);
@@ -136,14 +149,14 @@ class TransferProcessor {
     }
 
     void reject(UUID transferId, Integer score, String reason, RejectionStage stage, TransferStatus expected) {
-        Transfer rejected = tx.execute(s -> lockExpecting(transferId, expected).map(t -> {
-            t.reject(score, reason);
-            events.publishEvent(new TransferRejected(t.id(), t.initiatorId(), reason, Instant.now()));
-            return t;
-        }).orElse(null));
-        if (rejected != null) {
-            telemetry.rejected(rejected, score, stage);
-        }
+        tx.executeWithoutResult(s -> lockExpecting(transferId, expected)
+                .ifPresent(t -> rejectLocked(t, score, reason, stage)));
+    }
+
+    private void rejectLocked(Transfer t, Integer score, String reason, RejectionStage stage) {
+        t.reject(score, reason);
+        events.publishEvent(new TransferRejected(t.id(), t.initiatorId(), reason, Instant.now()));
+        AfterCommit.run(() -> telemetry.rejected(t, score, stage));
     }
 
     private void holdForReview(UUID transferId, int score) {
