@@ -27,6 +27,13 @@ async function statement(page, reference, description, movement, balance, entrie
   await page.keyboard.press("Enter");
   await expect(page.getByRole("row")).toHaveCount(entries + 1);
   await statementRow(page, description, movement, balance);
+  const region = page.getByRole("region", { name: "Wallet statement" });
+  await tabTo(page, region);
+  if (await region.evaluate((el) => el.scrollWidth > el.clientWidth)) {
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  }
+  await scan(page, description);
 }
 
 async function statementRow(page, description, movement, balance) {
@@ -36,13 +43,6 @@ async function statementRow(page, description, movement, balance) {
   await expect(row).toHaveCount(1);
   await expect(row.getByRole("cell").nth(2)).toHaveText(movement);
   await expect(row.getByRole("cell").nth(3)).toHaveText(balance);
-  const region = page.getByRole("region", { name: "Wallet statement" });
-  await tabTo(page, region);
-  if (await region.evaluate((el) => el.scrollWidth > el.clientWidth)) {
-    await page.keyboard.press("ArrowRight");
-    await expect.poll(() => region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
-  }
-  await scan(page, description);
 }
 
 test("a simulated deposit and one settled payment agree on both statements", async ({ page, browser, request }) => {
