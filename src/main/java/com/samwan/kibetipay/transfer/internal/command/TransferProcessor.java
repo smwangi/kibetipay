@@ -118,9 +118,9 @@ class TransferProcessor {
                 if (t == null) {
                     return null;
                 }
-                var exceeded = limits.checkSettlement(t);
-                if (exceeded.isPresent()) {
-                    rejectLocked(t, score, exceeded.get(), RejectionStage.LIMIT);
+                var decision = limits.checkSettlement(t);
+                if (decision.rejection().isPresent()) {
+                    rejectLocked(t, score, decision.rejection().orElseThrow(), RejectionStage.LIMIT);
                     return null;
                 }
                 WalletApi.PostingReceipt receipt;
@@ -131,10 +131,10 @@ class TransferProcessor {
                 } catch (DomainException.RuleViolation | DomainException.NotFound businessFailure) {
                     throw new PostingRefused(businessFailure);   // rolls the whole transaction back
                 }
-                t.complete(receipt.journalId(), score);
+                t.complete(receipt.journalId(), score, decision.at());
                 events.publishEvent(new TransferCompleted(t.id(), t.initiatorId(), t.recipientId(),
                         t.amount().minor(), t.amount().currencyCode(), t.note(),
-                        t.riskScore() == null ? 0 : t.riskScore(), Instant.now()));
+                        t.riskScore() == null ? 0 : t.riskScore(), decision.at()));
                 return new Settled(t, receipt.journalId());
             });
         } catch (PostingRefused refused) {

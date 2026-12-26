@@ -4,9 +4,12 @@ import static com.samwan.kibetipay.shared.time.TimeConfig.BUSINESS_ZONE;
 
 import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferRejected;
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -31,13 +34,15 @@ class TransferLimits {
         if (!applies(sender, recipient)) {
             return Optional.empty();
         }
-        return exceeded(sender, amount);
+        return exceeded(sender, amount, clock.instant());
     }
 
+    record Decision(Instant at, Optional<String> rejection) {}
+
     @Transactional(propagation = Propagation.MANDATORY)
-    Optional<String> checkSettlement(Transfer transfer) {
+    Decision checkSettlement(Transfer transfer) {
         if (!applies(transfer.initiatorId(), transfer.recipientId())) {
-            return Optional.empty();
+            return new Decision(clock.instant(), Optional.empty());
         }
         var amount = transfer.amount();
         // Separate statements: after waiting, READ COMMITTED must see the previous sender's commit.
@@ -45,23 +50,25 @@ class TransferLimits {
                 .param("ns", LIMIT_LOCK_NAMESPACE)
                 .param("key", transfer.initiatorId() + ":" + amount.currencyCode())
                 .query((rs, n) -> Boolean.TRUE).single();
-        return exceeded(transfer.initiatorId(), amount);
+        // Match PostgreSQL timestamp precision even immediately before a period boundary.
+        Instant at = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        return new Decision(at, exceeded(transfer.initiatorId(), amount, at));
     }
 
     private boolean applies(String sender, String recipient) {
-        return properties.dailyLimitMinor() != null && properties.monthlyLimitMinor() != null
+        return (properties.dailyLimitMinor() != null || properties.monthlyLimitMinor() != null)
                 && !sender.startsWith("system:") && !recipient.startsWith("system:");
     }
 
-    private Optional<String> exceeded(String sender, Money amount) {
-        LocalDate today = LocalDate.ofInstant(clock.instant(), BUSINESS_ZONE);
+    private Optional<String> exceeded(String sender, Money amount, Instant at) {
+        LocalDate today = LocalDate.ofInstant(at, BUSINESS_ZONE);
         LocalDate month = today.withDayOfMonth(1);
         // COMPLETED is terminal, so updated_at is the settlement time, including for pre-limit sends.
         // PostgreSQL sums BIGINT as NUMERIC; never narrow gross turnover to a Java long.
         return jdbc.sql("""
                 SELECT COALESCE(SUM(amount_minor) FILTER (WHERE updated_at >= :day AND updated_at < :tomorrow), 0)
-                           > :dailyRemaining AS daily_exceeded,
-                       COALESCE(SUM(amount_minor), 0) > :monthlyRemaining AS monthly_exceeded
+                           AS daily_used,
+                       COALESCE(SUM(amount_minor), 0) AS monthly_used
                 FROM transfer
                 WHERE initiator_id = :sender AND currency = :currency AND status = 'COMPLETED'
                   AND recipient_id NOT LIKE 'system:%'
@@ -70,17 +77,19 @@ class TransferLimits {
                 .param("sender", sender).param("currency", amount.currencyCode())
                 .param("day", start(today)).param("tomorrow", start(today.plusDays(1)))
                 .param("month", start(month)).param("nextMonth", start(month.plusMonths(1)))
-                .param("dailyRemaining", properties.dailyLimitMinor() - amount.minor())
-                .param("monthlyRemaining", properties.monthlyLimitMinor() - amount.minor())
                 .query((rs, n) -> {
-                    if (rs.getBoolean("daily_exceeded")) {
+                    if (over(properties.dailyLimitMinor(), rs.getBigDecimal("daily_used"), amount)) {
                         return Optional.of(TransferRejected.DAILY_LIMIT);
                     }
-                    if (rs.getBoolean("monthly_exceeded")) {
+                    if (over(properties.monthlyLimitMinor(), rs.getBigDecimal("monthly_used"), amount)) {
                         return Optional.of(TransferRejected.MONTHLY_LIMIT);
                     }
                     return Optional.<String>empty();
                 }).single();
+    }
+
+    private static boolean over(Long limit, BigDecimal used, Money amount) {
+        return limit != null && used.compareTo(BigDecimal.valueOf(limit - amount.minor())) > 0;
     }
 
     private static Timestamp start(LocalDate date) {
