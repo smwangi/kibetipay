@@ -23,6 +23,11 @@ export default function SendPage() {
   const [fieldErrors, setFieldErrors] = useState<{ amount?: string }>({});
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    // Focus after the error description is attached, including repeat submissions.
+    if (fieldErrors.amount) document.getElementById("amount")?.focus();
+  }, [fieldErrors]);
+
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
