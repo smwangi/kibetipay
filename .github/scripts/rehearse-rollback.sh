@@ -49,9 +49,12 @@ new_image=$(build "$candidate")
 echo "Previous: $old_image; candidate: $new_image"
 
 phase=database
+db_password=$(openssl rand -hex 24)
+user_password=$(openssl rand -hex 24)
+admin_password=$(openssl rand -hex 24)
 network=$(docker network create --internal "$run")
 db=$(docker run -d --network "$network" --network-alias db --memory 512m \
-    --tmpfs /var/lib/postgresql/data:size=256m -e POSTGRES_USER=kibetipay -e POSTGRES_PASSWORD="$run" \
+    --tmpfs /var/lib/postgresql/data:size=256m -e POSTGRES_USER=kibetipay -e POSTGRES_PASSWORD="$db_password" \
     pgvector/pgvector:pg17)
 client=$(docker run -d --network "$network" --entrypoint sleep curlimages/curl:8.16.0 1800)
 deadline=$((SECONDS + 60))
@@ -64,12 +67,12 @@ start() {
     phase=$1
     echo "$phase: starting $2"
     api=$(docker run -d --network "$network" --network-alias api --memory 768m \
-        -e DB_URL=jdbc:postgresql://db:5432/kibetipay -e DB_USERNAME=kibetipay -e DB_PASSWORD="$run" \
+        -e DB_URL=jdbc:postgresql://db:5432/kibetipay -e DB_USERNAME=kibetipay -e DB_PASSWORD="$db_password" \
         -e GEMINI_API_KEY=unused -e APP_AI_ENABLED=false -e APP_INSIGHTS_ENABLED=false \
         -e KIBETIPAY_SANDBOX_DEPOSITS=true \
-        -e APP_SECURITY_USERS_0_USERNAME=sender -e APP_SECURITY_USERS_0_PASSWORD="{noop}$run" \
-        -e APP_SECURITY_USERS_1_USERNAME=recipient -e APP_SECURITY_USERS_1_PASSWORD="{noop}$run" \
-        -e APP_SECURITY_USERS_2_USERNAME=auditor -e APP_SECURITY_USERS_2_PASSWORD="{noop}$run" \
+        -e APP_SECURITY_USERS_0_USERNAME=sender -e APP_SECURITY_USERS_0_PASSWORD="{noop}$user_password" \
+        -e APP_SECURITY_USERS_1_USERNAME=recipient -e APP_SECURITY_USERS_1_PASSWORD="{noop}$user_password" \
+        -e APP_SECURITY_USERS_2_USERNAME=auditor -e APP_SECURITY_USERS_2_PASSWORD="{noop}$admin_password" \
         -e APP_SECURITY_USERS_2_ROLES_0=ADMIN "$2")
     local deadline=$((SECONDS + 240))
     until docker exec "$client" curl -fs -m 3 http://api:8081/actuator/health/readiness |
@@ -90,9 +93,10 @@ sql() {
         "$db" psql -XqAt -U kibetipay -v ON_ERROR_STOP=1 "$@"
 }
 request() {
-    local user=$1 path=$2
+    local user=$1 path=$2 password=$user_password
+    if [[ $user == auditor ]]; then password=$admin_password; fi
     shift 2
-    docker exec "$client" curl -fsS -m 15 -u "$user:$run" "http://api:8080/api/$path" "$@"
+    docker exec "$client" curl -fsS -m 15 -u "$user:$password" "http://api:8080/api/$path" "$@"
 }
 balance() {
     request "$1" wallets/me | jq -e --argjson minor "$2" \
