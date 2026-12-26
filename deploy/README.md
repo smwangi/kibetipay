@@ -73,7 +73,10 @@ FROM flyway_schema_history ORDER BY installed_rank;
 If V24 already succeeded, use the normal upgrade. Only for a database with successful
 V1 through V20, V23 and V25, no V24, and no other migrations or failed entries:
 
-1. From the release root, run `docker compose -f deploy/compose.yaml stop web api`.
+1. Before stopping traffic, verify the pinned Flyway image runs on the host with
+   `docker run --rm --platform linux/amd64 redgate/flyway:12.11.0 -v`.
+   ARM hosts need AMD64 emulation for this image.
+   From the release root, run `docker compose -f deploy/compose.yaml stop web api`.
    Stop any other writers, keep PostgreSQL running, and take a [verified backup](#verified-local-backups).
    Rehearse on an isolated copy first. Use the V26 release's unmodified migration directory.
 2. Run Flyway in a temporary container on the deployment's Compose network, without publishing
@@ -85,7 +88,7 @@ V1 through V20, V23 and V25, no V24, and no other migrations or failed entries:
    ```bash
    network=kibetipay-deploy_default
    flyway26() {
-     docker run --rm --network "$network" --user "$(id -u):$(id -g)" \
+     docker run --rm --platform linux/amd64 --network "$network" --user "$(id -u):$(id -g)" \
        --mount "type=bind,src=$PWD/src/main/resources/db/migration,dst=/release,readonly" \
        --mount "type=bind,src=$HOME/flyway.conf,dst=/config/flyway.conf,readonly" \
        redgate/flyway:12.11.0 -configFiles=/config/flyway.conf -locations=filesystem:/release -target=26 "$@"
