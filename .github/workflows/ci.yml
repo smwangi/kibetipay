@@ -121,3 +121,5 @@ jobs:
       # Boot both images as production would run them and check the deployment contract.
       - name: Smoke-test images
         run: .github/scripts/smoke-images.sh
+      - name: Playwright payment journey
+        run: .github/scripts/browser-checks.sh
