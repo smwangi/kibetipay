@@ -203,7 +203,9 @@ class PaymentLoadIntegrationTest {
                 .POST(HttpRequest.BodyPublishers.noBody()).build();
         var response = client.send(check, HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).isEqualTo(200);
-        var mismatches = mapper.readTree(response.body()).required("mismatches");
+        var report = mapper.readTree(response.body());
+        assertThat(report.required("samples")).isEqualTo(mapper.createArrayNode());
+        var mismatches = report.required("mismatches");
         for (String checkName : List.of("unbalanced_journal", "balance_drift", "entry_currency", "trial_balance")) {
             assertThat(mismatches.required(checkName).asLong()).as(checkName).isZero();
         }
