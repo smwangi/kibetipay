@@ -111,7 +111,7 @@ function BalanceCard() {
         {wallet.status !== "ACTIVE" && <StatusBadge status="FROZEN" label="Frozen" />}
       </div>
       <p className="tabular mt-2 text-4xl font-semibold tracking-tight">{formatMoney(wallet.balance)}</p>
-      <p className="mt-1 text-xs opacity-70">Wallet opened {formatDate(wallet.createdAt)}</p>
+      <p className="mt-1 text-xs opacity-90">Wallet opened {formatDate(wallet.createdAt)}</p>
       <div className="mt-6 grid grid-cols-4 gap-2">
         {[
           { href: "/send", label: "Send", icon: SendIcon },

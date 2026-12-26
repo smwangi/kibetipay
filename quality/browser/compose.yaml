@@ -1,0 +1,68 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: kibetipay
+      POSTGRES_DB: kibetipay
+      POSTGRES_PASSWORD: ${CHECK_DB_PASSWORD:?}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kibetipay", "-d", "kibetipay"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    image: ${BROWSER_API_IMAGE:-kibetipay-api:ci}
+    pull_policy: never
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/kibetipay
+      DB_USERNAME: kibetipay
+      DB_PASSWORD: ${CHECK_DB_PASSWORD:?}
+      GEMINI_API_KEY: unused
+      APP_AI_ENABLED: "false"
+      APP_INSIGHTS_ENABLED: "false"
+      APP_ASSISTANT_INGEST_ON_STARTUP: "false"
+      KIBETIPAY_SANDBOX_DEPOSITS: "true"
+      APP_SECURITY_USERS_0_USERNAME: sender
+      APP_SECURITY_USERS_0_PASSWORD: "{noop}${CHECK_USER_PASSWORD:?}"
+      APP_SECURITY_USERS_1_USERNAME: receiver
+      APP_SECURITY_USERS_1_PASSWORD: "{noop}${CHECK_USER_PASSWORD:?}"
+      APP_SECURITY_USERS_2_USERNAME: verifier
+      APP_SECURITY_USERS_2_PASSWORD: "{noop}${CHECK_ADMIN_PASSWORD:?}"
+      APP_SECURITY_USERS_2_ROLES_0: ADMIN
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8081; printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3; head -1 <&3 | grep -q ' 200 '"]
+      interval: 3s
+      timeout: 4s
+      retries: 60
+
+  web:
+    image: ${BROWSER_WEB_IMAGE:-kibetipay-web:ci}
+    pull_policy: never
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      KIBETIPAY_API_URL: http://api:8080
+      SESSION_SECRET: ${CHECK_SESSION_SECRET:?}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r => process.exit(r.status === 200 ? 0 : 1))"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+
+  browser:
+    build: .
+    # Chromium accepts production Secure cookies on localhost. No host port is exposed.
+    network_mode: service:web
+    shm_size: 1gb
+    environment:
+      CHECK_USER_PASSWORD: ${CHECK_USER_PASSWORD:?}
+      CHECK_ADMIN_PASSWORD: ${CHECK_ADMIN_PASSWORD:?}
+
+networks:
+  default:
+    internal: true

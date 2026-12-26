@@ -1,6 +1,9 @@
 # 015 · Ownership of ledger reconciliation findings
 
-Priority: P1-7 · Owner: wallet · Migration: V24 (merge after V23)
+Priority: P1-7 · Owner: wallet · Migration: V24
+
+For deployments that applied V25 before V24, follow the
+[one-time upgrade check](../../deploy/README.md#operating-it) before starting new writers.
 
 ## Policy
 
