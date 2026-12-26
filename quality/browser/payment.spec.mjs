@@ -26,7 +26,13 @@ async function statement(page, reference, description, movement, balance, entrie
   await tabTo(page, page.getByRole("tab", { name: "Statement" }));
   await page.keyboard.press("Enter");
   await expect(page.getByRole("row")).toHaveCount(entries + 1);
-  const row = page.getByRole("row").filter({ hasText: description });
+  await statementRow(page, description, movement, balance);
+}
+
+async function statementRow(page, description, movement, balance) {
+  const row = page.getByRole("row").filter({
+    has: page.getByRole("cell", { name: description, exact: true }),
+  });
   await expect(row).toHaveCount(1);
   await expect(row.getByRole("cell").nth(2)).toHaveText(movement);
   await expect(row.getByRole("cell").nth(3)).toHaveText(balance);
@@ -98,6 +104,7 @@ test("a simulated deposit and one settled payment agree on both statements", asy
   await expect(receipt).toBeVisible();
   const reference = await receipt.innerText();
   await statement(page, reference, "Transfer to receiver", "−KES 12.34", "KES 87.66", 2);
+  await statementRow(page, "Deposit", "+KES 100.00", "KES 100.00");
   await statement(receiver, reference, "Transfer from sender", "+KES 12.34", "KES 12.34", 1);
   await receiverContext.close();
 
