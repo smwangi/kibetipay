@@ -5,10 +5,10 @@ import useSWR, { useSWRConfig } from "swr";
 import { Button, Card, cn, Dl, Field, Notice, PageHeader, Spinner, StatusBadge } from "@/components/ui";
 import { api, fetcher, newIdempotencyKey } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
-import { useWallet } from "@/lib/hooks";
+import { useCurrency, useWallet } from "@/lib/hooks";
 import type { Collection, PostingReceipt } from "@/lib/types";
+import { useAmountInput } from "@/lib/use-amount-input";
 
-const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 const SHOW_SIMULATED = process.env.NODE_ENV !== "production";
 
 export default function TopUpPage() {
@@ -44,14 +44,13 @@ export default function TopUpPage() {
   );
 }
 
-function parseAmount(value: string): string | null {
-  return AMOUNT.test(value) && Number(value) >= 1 && Number(value) <= 150_000 ? null : "Enter an amount between 1.00 and 150,000.00";
-}
+const TOP_UP_LIMIT = { max: "150000" };
 
 function MobileMoneyTopUp() {
   const [key, setKey] = useState(newIdempotencyKey);
   const [collection, setCollection] = useState<Collection | null>(null);
-  const [errors, setErrors] = useState<{ msisdn?: string; amount?: string }>({});
+  const [errors, setErrors] = useState<{ msisdn?: string }>({});
+  const amountInput = useAmountInput(useCurrency(), TOP_UP_LIMIT);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -59,13 +58,12 @@ function MobileMoneyTopUp() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const msisdn = String(form.get("msisdn") ?? "").replace(/[\s-]/g, "").replace(/^\+/, "");
-    const amount = String(form.get("amount") ?? "").trim();
+    const amount = amountInput.read(form);
     const next = {
       msisdn: /^\d{8,15}$/.test(msisdn) ? undefined : "Use international format without +, e.g. 254712345678",
-      amount: parseAmount(amount) ?? undefined,
     };
     setErrors(next);
-    if (next.msisdn || next.amount) return;
+    if (next.msisdn || !amount) return;
 
     setBusy(true);
     setError(null);
@@ -74,7 +72,7 @@ function MobileMoneyTopUp() {
         await api<Collection>("/mobile-money/collections", {
           method: "POST",
           idempotencyKey: key,
-          body: { msisdn, amount: Number(amount) },
+          body: { msisdn, amount: amount.decimal },
         }),
       );
     } catch (e) {
@@ -103,7 +101,7 @@ function MobileMoneyTopUp() {
           We&apos;ll send a payment prompt to your phone. Your wallet is credited once the payment is confirmed.
         </p>
         <Field id="msisdn" name="msisdn" label="Phone number" inputMode="tel" autoComplete="tel" placeholder="254712345678" error={errors.msisdn} />
-        <Field id="amount" name="amount" label="Amount" inputMode="decimal" placeholder="0.00" error={errors.amount} />
+        <Field id="amount" label="Amount" {...amountInput.field} />
         {error && <Notice tone="danger">{error}</Notice>}
         <Button type="submit" busy={busy} className="w-full">Send payment prompt</Button>
       </form>
@@ -160,21 +158,19 @@ function CollectionProgress({ initial, onAnother }: { initial: Collection; onAno
 function SimulatedDeposit() {
   const { data: wallet, mutate } = useWallet();
   const [key, setKey] = useState(newIdempotencyKey);
-  const [amountError, setAmountError] = useState<string | undefined>();
+  const amountInput = useAmountInput(wallet?.balance.currency, TOP_UP_LIMIT);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<PostingReceipt | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const amount = String(new FormData(event.currentTarget).get("amount") ?? "").trim();
-    const invalid = parseAmount(amount);
-    setAmountError(invalid ?? undefined);
-    if (invalid) return;
+    const amount = amountInput.read(new FormData(event.currentTarget));
+    if (!amount) return;
     setBusy(true);
     setError(null);
     try {
-      setReceipt(await api<PostingReceipt>("/wallets/me/deposits", { method: "POST", idempotencyKey: key, body: { amount: Number(amount) } }));
+      setReceipt(await api<PostingReceipt>("/wallets/me/deposits", { method: "POST", idempotencyKey: key, body: { amount: amount.decimal } }));
       setKey(newIdempotencyKey());
       await mutate();
     } catch (e) {
@@ -188,7 +184,7 @@ function SimulatedDeposit() {
     <Card className="max-w-lg">
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         <Notice tone="warning">Development only: this credits your wallet without a real payment.</Notice>
-        <Field id="sim-amount" name="amount" label="Amount" inputMode="decimal" placeholder="0.00" error={amountError} />
+        <Field id="sim-amount" label="Amount" {...amountInput.field} />
         {error && <Notice tone="danger">{error}</Notice>}
         {receipt && wallet && <Notice tone="success">Deposited. New balance: {formatMoney(wallet.balance)}</Notice>}
         <Button type="submit" busy={busy} className="w-full">Deposit</Button>

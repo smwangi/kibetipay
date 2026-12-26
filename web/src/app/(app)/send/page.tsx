@@ -10,8 +10,7 @@ import { api, newIdempotencyKey } from "@/lib/api";
 import { formatAmount, formatMoney } from "@/lib/format";
 import { usePersonLookup, useTransfer, useWallet } from "@/lib/hooks";
 import type { LookupResult, TransferAccepted } from "@/lib/types";
-
-const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
+import { useAmountInput } from "@/lib/use-amount-input";
 
 export default function SendPage() {
   const { data: wallet } = useWallet();
@@ -20,21 +19,19 @@ export default function SendPage() {
   const [recipientText, setRecipientText] = useState("");
   const lookup = usePersonLookup(recipientText);
   const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<{ amount?: string }>({});
+  const amountInput = useAmountInput(wallet?.balance.currency, {
+    max: wallet?.balance,
+    maxError: "That is more than your balance",
+  });
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const to = lookup.person;
-    const amount = String(form.get("amount") ?? "").trim();
+    const amount = amountInput.read(form);
     const note = String(form.get("note") ?? "").trim();
-
-    const errors: typeof fieldErrors = {};
-    if (!AMOUNT.test(amount) || Number(amount) < 1) errors.amount = "Enter an amount of at least 1.00, with up to 2 decimals";
-    else if (wallet && Number(amount) * 100 > wallet.balance.minor) errors.amount = "That is more than your balance";
-    setFieldErrors(errors);
-    if (Object.keys(errors).length || !to) return;
+    if (!amount || !to) return;
 
     setBusy(true);
     setError(null);
@@ -43,7 +40,7 @@ export default function SendPage() {
       const result = await api<TransferAccepted>("/transfers", {
         method: "POST",
         idempotencyKey: key,
-        body: { recipient: to.userId, amount: Number(amount), note: note || undefined },
+        body: { recipient: to.userId, amount: amount.decimal, note: note || undefined },
       });
       setAccepted({ transfer: result, to });
     } catch (e) {
@@ -87,11 +84,8 @@ export default function SendPage() {
           <PersonLookupStatus id="recipient-status" lookup={lookup} selfMessage="That's you. You can't send money to yourself." />
           <Field
             id="amount"
-            name="amount"
+            {...amountInput.field}
             label="Amount"
-            inputMode="decimal"
-            placeholder="0.00"
-            error={fieldErrors.amount}
             hint={wallet ? `Available: ${formatMoney(wallet.balance)}` : undefined}
           />
           <Field id="note" name="note" label="Note (optional)" placeholder="What's it for?" maxLength={140} />

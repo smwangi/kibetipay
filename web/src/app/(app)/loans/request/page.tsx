@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { formatDateTime, formatMoney, formatPercentBps } from "@/lib/format";
 import { useLoanAgents, useLoanLimits, useLoanProducts, useMyLoanRequests } from "@/lib/hooks";
 import type { CustomerLoanRequest } from "@/lib/types";
+import { useAmountInput } from "@/lib/use-amount-input";
 
 /**
  * The customer asks an agent of their choice for a loan, within their own limit. The agent makes
@@ -57,6 +58,7 @@ function RequestForm({ limits, limitMessage }: { limits: NonNullable<ReturnType<
   const [sent, setSent] = useState<CustomerLoanRequest | null>(null);
 
   const limit = limits.find((l) => l.code === code) ?? limits[0];
+  const principalInput = useAmountInput(limit?.max.currency, { name: "principal", min: limit?.min, max: limit?.max });
   const product = products?.find((p) => p.code === limit?.code);
   const preferred = agents?.find((a) => a.preferred);
   // The preferred agent is filled in first; picking another one is always allowed.
@@ -70,13 +72,14 @@ function RequestForm({ limits, limitMessage }: { limits: NonNullable<ReturnType<
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!limit || !agent) return;
-    const principal = Number(new FormData(event.currentTarget).get("principal"));
+    const principal = principalInput.read(new FormData(event.currentTarget));
+    if (!principal) return;
     setBusy(true);
     setError(null);
     try {
       const created = await api<CustomerLoanRequest>("/loans/requests", {
         method: "POST",
-        body: { agentId: agent.id, productCode: limit.code, principal, rememberAgent },
+        body: { agentId: agent.id, productCode: limit.code, principal: principal.decimal, rememberAgent },
       });
       setSent(created);
       void mutate((k) => typeof k === "string" && (k.startsWith("/loans") || k.includes("/notifications")));
@@ -140,13 +143,8 @@ function RequestForm({ limits, limitMessage }: { limits: NonNullable<ReturnType<
             <Field
               key={limit.code}
               id="principal"
-              name="principal"
-              type="number"
+              {...principalInput.field}
               label={`Amount (${limit.max.currency})`}
-              required
-              min={limit.min.minor / 100}
-              max={limit.max.minor / 100}
-              step="0.01"
               hint={`${formatMoney(limit.min)} to ${formatMoney(limit.max)}. You'll see the full cost in the offer before you accept.`}
             />
           </>

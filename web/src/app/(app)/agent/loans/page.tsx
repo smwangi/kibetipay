@@ -4,11 +4,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type SubmitEvent } from "react";
 import { useSWRConfig } from "swr";
 import { AgentGate } from "@/components/agent";
-import { Button, Card, cn, EmptyState, ErrorNote, Loading, Notice, PageHeader, StatusBadge } from "@/components/ui";
+import { Button, Card, cn, EmptyState, ErrorNote, Field, Loading, Notice, PageHeader, StatusBadge } from "@/components/ui";
 import { api, newIdempotencyKey } from "@/lib/api";
 import { formatAmount, formatDate, formatMoney } from "@/lib/format";
 import { useAgentNetwork, useLoanBook } from "@/lib/hooks";
 import type { BookFilter, BookLoan, RepaymentReceipt } from "@/lib/types";
+import { useAmountInput } from "@/lib/use-amount-input";
 
 const FILTERS: [BookFilter, string][] = [
   ["ALL", "All"],
@@ -164,17 +165,19 @@ function CashCollection({ loan, onDone }: { loan: BookLoan; onDone: () => void }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [receipt, setReceipt] = useState<RepaymentReceipt | null>(null);
+  const amountInput = useAmountInput(loan.principal.currency, { max: loan.outstanding });
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const amount = Number(new FormData(event.currentTarget).get("amount"));
+    const amount = amountInput.read(new FormData(event.currentTarget));
+    if (!amount) return;
     setBusy(true);
     setError(null);
     try {
       setReceipt(await api<RepaymentReceipt>("/agents/me/collections", {
         method: "POST",
         idempotencyKey: key,
-        body: { loanId: loan.id, amount },
+        body: { loanId: loan.id, amount: amount.decimal },
       }));
       void mutate((k) => typeof k === "string" && (k.includes("/agents/me") || k.includes("/wallets")));
     } catch (e) {
@@ -195,17 +198,8 @@ function CashCollection({ loan, onDone }: { loan: BookLoan; onDone: () => void }
   }
   return (
     <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-2 rounded-xl bg-surface-2 p-3">
-      <div className="space-y-1">
-        <label htmlFor={`amount-${loan.id}`} className="block text-xs font-medium">Cash received ({loan.principal.currency})</label>
-        <input
-          id={`amount-${loan.id}`}
-          name="amount"
-          type="number"
-          min="1"
-          step="0.01"
-          required
-          className="h-10 w-40 rounded-xl border border-border bg-surface px-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft"
-        />
+      <div className="w-44">
+        <Field id={`amount-${loan.id}`} label={`Cash received (${loan.principal.currency})`} {...amountInput.field} />
       </div>
       <Button type="submit" busy={busy}>Record</Button>
       <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>

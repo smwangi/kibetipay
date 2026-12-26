@@ -9,6 +9,7 @@ import { api, newIdempotencyKey } from "@/lib/api";
 import { formatAmount, formatDate, formatMoney, formatPercentBps } from "@/lib/format";
 import { useCurrency, useLoan, useLoanOffer, useWallet } from "@/lib/hooks";
 import type { LoanDetail, OfferResponse, RepaymentReceipt } from "@/lib/types";
+import { useAmountInput } from "@/lib/use-amount-input";
 
 export default function LoanPage() {
   const { id } = useParams<{ id: string }>();
@@ -65,7 +66,7 @@ export default function LoanPage() {
                       <td className="whitespace-nowrap px-5 py-3">{formatDate(i.dueDate)}</td>
                       <td className="tabular whitespace-nowrap px-5 py-3 text-right">
                         {formatAmount(i.due, currency)}
-                        {Number(i.penalty) > 0 && <span className="block text-xs text-warning">+ {formatAmount(i.penalty, currency)} penalty</span>}
+                        {/[1-9]/.test(i.penalty) && <span className="block text-xs text-warning">+ {formatAmount(i.penalty, currency)} penalty</span>}
                       </td>
                       <td className="tabular whitespace-nowrap px-5 py-3 text-right">{formatAmount(i.paid, currency)}</td>
                       <td className="px-5 py-3"><StatusBadge status={i.status} /></td>
@@ -143,23 +144,19 @@ function Repay({ loan, currency }: { loan: LoanDetail; currency: string | undefi
   const { mutate } = useSWRConfig();
   const { data: wallet } = useWallet();
   const [key, setKey] = useState(newIdempotencyKey);
-  const [amountError, setAmountError] = useState<string>();
+  const amountInput = useAmountInput(currency, { max: loan.summary.outstanding });
   const [error, setError] = useState<unknown>(null);
   const [receipt, setReceipt] = useState<RepaymentReceipt | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const amount = String(new FormData(event.currentTarget).get("amount") ?? "").trim();
-    if (!/^\d{1,9}(\.\d{1,2})?$/.test(amount) || Number(amount) < 1) {
-      setAmountError("Enter an amount of at least 1.00");
-      return;
-    }
-    setAmountError(undefined);
+    const amount = amountInput.read(new FormData(event.currentTarget));
+    if (!amount) return;
     setBusy(true);
     setError(null);
     try {
-      setReceipt(await api<RepaymentReceipt>(`/loans/${loan.summary.id}/repayments`, { method: "POST", idempotencyKey: key, body: { amount: Number(amount) } }));
+      setReceipt(await api<RepaymentReceipt>(`/loans/${loan.summary.id}/repayments`, { method: "POST", idempotencyKey: key, body: { amount: amount.decimal } }));
       setKey(newIdempotencyKey());
       await mutate((k) => typeof k === "string" && (k.startsWith("/loans") || k.includes("/wallets")));
     } catch (e) {
@@ -186,7 +183,7 @@ function Repay({ loan, currency }: { loan: LoanDetail; currency: string | undefi
       )}
       <form onSubmit={onSubmit} noValidate className="flex flex-wrap items-start gap-3">
         <div className="min-w-48 flex-1">
-          <Field id="repay-amount" name="amount" label="Amount" inputMode="decimal" placeholder={loan.summary.outstanding} error={amountError} />
+          <Field id="repay-amount" label="Amount" {...amountInput.field} placeholder={loan.summary.outstanding} />
         </div>
         <Button type="submit" busy={busy} className="mt-7">Repay</Button>
       </form>
