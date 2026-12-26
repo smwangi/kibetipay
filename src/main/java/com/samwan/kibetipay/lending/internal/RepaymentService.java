@@ -107,17 +107,20 @@ class RepaymentService {
                 Leg.credit(SystemAccounts.PENALTY_INCOME, Money.of(a.penalty(), cur)))));
 
         boolean closed = loan.applyRepayment(a);
+        long outstanding = loan.outstanding();
         var repaymentId = Ids.newId();
         var now = Instant.now(clock);
         jdbc.sql("""
                         INSERT INTO lending_repayment (id, loan_id, reference, payer_id, channel, amount_minor,
-                            penalty_minor, fee_minor, interest_minor, principal_minor, created_at)
-                        VALUES (:id, :loan, :ref, :payer, :channel, :amount, :pen, :fee, :int, :prin, :at)
+                            penalty_minor, fee_minor, interest_minor, principal_minor, outstanding_minor,
+                            loan_closed, created_at)
+                        VALUES (:id, :loan, :ref, :payer, :channel, :amount, :pen, :fee, :int, :prin,
+                            :outstanding, :closed, :at)
                         """)
                 .param("id", repaymentId).param("loan", loanId).param("ref", reference).param("payer", payerId)
                 .param("channel", channel.name()).param("amount", amount.minor())
                 .param("pen", a.penalty()).param("fee", a.fee()).param("int", a.interest()).param("prin", a.principal())
-                .param("at", Timestamp.from(now))
+                .param("outstanding", outstanding).param("closed", closed).param("at", Timestamp.from(now))
                 .update();
 
         payCommission(loan, repaymentId, a.interest() + a.fee(), cur, now);
@@ -130,7 +133,7 @@ class RepaymentService {
             events.publishEvent(new LoanRepaid(loanId, loan.borrowerId(), loan.agentId(), now));
         }
         return receipt(repaymentId, loanId, amount.minor(), a.penalty(), a.fee(), a.interest(), a.principal(),
-                loan.outstanding(), closed, false, cur);
+                outstanding, closed, false, cur);
     }
 
     /**
@@ -193,10 +196,7 @@ class RepaymentService {
     private Receipt findByReference(String reference, UUID loanId, String payerId, Channel channel, Money amount) {
         return jdbc.sql("""
                         SELECT r.id, r.loan_id, r.amount_minor, r.penalty_minor, r.fee_minor, r.interest_minor,
-                               r.principal_minor, r.payer_id, r.channel, l.status, l.currency,
-                               (SELECT coalesce(sum(principal_due + interest_due + fee_due + penalty_due
-                                       - principal_paid - interest_paid - fee_paid - penalty_paid), 0)
-                                FROM lending_installment WHERE loan_id = r.loan_id) AS outstanding
+                               r.principal_minor, r.payer_id, r.channel, l.currency, r.outstanding_minor, r.loan_closed
                         FROM lending_repayment r JOIN lending_loan l ON l.id = r.loan_id
                         WHERE r.reference = :ref
                         """)
@@ -207,10 +207,15 @@ class RepaymentService {
                             || !amount.currencyCode().equals(rs.getString("currency"))) {
                         throw new DomainException.RuleViolation("idempotency_key_reused", "Idempotency key was used for a different repayment");
                     }
-                    return receipt(rs.getObject("id", UUID.class), rs.getObject("loan_id", UUID.class),
-                        rs.getLong("amount_minor"), rs.getLong("penalty_minor"), rs.getLong("fee_minor"),
-                        rs.getLong("interest_minor"), rs.getLong("principal_minor"), rs.getLong("outstanding"),
-                        Loan.Status.REPAID.name().equals(rs.getString("status")), true, rs.getString("currency"));
+                    long outstanding = rs.getLong("outstanding_minor");
+                    if (rs.wasNull()) {
+                        throw new DomainException.Conflict("historical_receipt_unavailable",
+                                "Payment already recorded. Original receipt unavailable; do not pay again.");
+                    }
+                    return receipt(rs.getObject("id", UUID.class), loanId, rs.getLong("amount_minor"),
+                            rs.getLong("penalty_minor"), rs.getLong("fee_minor"), rs.getLong("interest_minor"),
+                            rs.getLong("principal_minor"), outstanding, rs.getBoolean("loan_closed"), true,
+                            rs.getString("currency"));
                 })
                 .optional().orElse(null);
     }

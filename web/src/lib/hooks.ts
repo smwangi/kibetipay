@@ -47,6 +47,8 @@ export function useMe() {
 
 /** `error.status === 404` means the user has not opened a wallet yet. */
 export const useWallet = () => useApi<Wallet>("/wallets/me", { shouldRetryOnError: false });
+export const useTopUpCapabilities = () =>
+  useApi<{ mobileMoneyEnabled: boolean; simulatedDepositEnabled: boolean }>("/wallets/me/top-up-capabilities");
 /** The platform operating currency, as shown on the wallet. Some API amounts omit the currency. */
 export function useCurrency(): string | undefined {
   return useWallet().data?.balance.currency;

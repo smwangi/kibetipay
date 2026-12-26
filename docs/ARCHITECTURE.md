@@ -59,6 +59,7 @@ No cycles; `ModularityTests` fails the build if that ever changes.
 | mobilemoney | `mobilemoney_collection`, `mobilemoney_simulated_collection`, `mobilemoney_expected_payment`, `mobilemoney_provider_transaction`, `mobilemoney_suspense_item` | `MobileMoneyGateway` | Simulated wallet collections and status recovery, manual evidence comparison and suspense; no real provider integration |
 | lending | `lending_*` | `LendingQueries`, `LendingEvents` | Products, credit scorecard, approval saga, schedules, repayment waterfall, commissions, end-of-day job, PAR |
 | notification | `notification_message` | REST only | Event-driven in-app lending inbox; no SMS delivery |
+| adminaudit | `admin_request_audit` | `GET /api/admin/audit` (ADMIN) | [Append-only HTTP attempt history](specs/013-admin-request-audit.md); does not replace financial audit |
 | search | OpenSearch indices `kibetipay-transfers`, `kibetipay-loans` (aliases → `-v1`) | REST only | Read model fed by events. Opt-in (`app.search.enabled`); see §9 |
 
 ## 3. The transfer saga
@@ -116,6 +117,10 @@ no second `TransferCompleted` event is emitted. Statements show the compensating
 transfer-based read models continue to describe the original gross movement.
 
 ## 4. Ledger design (the part interviewers poke at)
+
+See [account and transaction lifecycle policies](specs/021-lifecycle-policies.md) for
+finality, freezes, recovery and unsupported account operations.
+
 - Amounts are `long` minor units + ISO currency. Never `double`.
 - A **journal** = one business event; it owns ≥ 2 **entries**, and debits must equal credits
   (`Journal.assertBalanced`). Entries are append-only (`@Immutable`); corrections are reversal journals.

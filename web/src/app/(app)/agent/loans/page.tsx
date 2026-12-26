@@ -188,7 +188,9 @@ function CashCollection({ loan, onDone }: { loan: BookLoan; onDone: () => void }
     return (
       <Notice tone="success">
         Recorded {formatAmount(receipt.paid, loan.principal.currency)} from {loan.borrowerId}.{" "}
-        {receipt.loanClosed ? "The loan is now fully repaid." : `${formatAmount(receipt.outstanding, loan.principal.currency)} still outstanding.`}{" "}
+        {receipt.loanClosed
+          ? "The loan is now fully repaid."
+          : `Outstanding immediately after this payment: ${formatAmount(receipt.outstanding, loan.principal.currency)}.`}{" "}
         <button onClick={onDone} className="font-semibold underline">Done</button>
       </Notice>
     );

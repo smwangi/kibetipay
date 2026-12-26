@@ -4,13 +4,18 @@
 
 ## Wallet collection lifecycle
 
+Customer initiation requires `mobileMoneyEnabled` from `GET /api/wallets/me/top-up-capabilities`
+(`dev` or `test` without `prod`). Otherwise the POST returns 403. The deployed sandbox supports
+only [opt-in simulated deposits](../../../../../../../deploy/README.md#sandbox-top-ups).
+The restriction does not affect collection history, status checks or settlement.
+
 `POST /api/mobile-money/collections` accepts `{"msisdn":"254712345678","amount":100.00}` and an `Idempotency-Key` of 8–64 letters, digits or hyphens. The number is 8–15 international digits without the leading plus; individual provider adapters must impose any narrower country or network rules. The simulator does not establish that a payment provider is available in a country. The authenticated user must have a wallet. The endpoint returns a collection ID, provider request ID when known, and status; `GET /api/mobile-money/collections/{id}` is scoped to the owner, and `GET /api/mobile-money/collections` pages through the owner's top-ups (same `limit`/`cursor`/`from`/`to` parameters as the statement) with the phone number masked. A final provider result publishes `MobileMoneyEvents.TopUpSettled` in the same transaction; the notification module turns it into an inbox message, which matters for failures because they leave no ledger entry. Reusing a key with different amount, currency or phone number produces a conflict.
 
 The service commits `SUBMITTING` before calling the gateway. An accepted request becomes `PENDING`, a rejected request becomes `REJECTED`, and an exception or malformed response becomes `UNKNOWN`. A crash during submission may leave `SUBMITTING`. Recovery checks status without sending another prompt.
 
 A matching successful provider result must include the request ID, amount, currency and receipt. Processing locks the collection, checks the result and credits the wallet in the same database transaction as marking the collection `COMPLETED`; an identical result replay does not credit twice. A failed result is marked `FAILED`. Conflicting terminal results are rejected. The receipt is unique per provider. The service entry point is internal: any future real adapter must authenticate the callback and translate provider outcomes before invoking it. No public provider callback is included.
 
-For local development only, `POST /api/admin/mobile-money/simulator/collections/{id}/result` simulates a result. It requires the `dev` profile, the simulator gateway and an authenticated administrator. Its body is `{"providerRequestId":"...","amountMinor":10000,"currency":"KES","success":true,"receipt":"test-receipt"}`. Never treat this endpoint or the simulator as proof that funds were received. The existing direct wallet deposit endpoint is also a development shortcut.
+For local development only, `POST /api/admin/mobile-money/simulator/collections/{id}/result` simulates a result. It requires the `dev` profile, the simulator gateway and an authenticated administrator. Its body is `{"providerRequestId":"...","amountMinor":10000,"currency":"KES","success":true,"receipt":"test-receipt"}`. Never treat this endpoint or the simulator as proof that funds were received.
 
 ## Collection recovery
 

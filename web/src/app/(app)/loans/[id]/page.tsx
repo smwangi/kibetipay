@@ -181,7 +181,7 @@ function Repay({ loan, currency }: { loan: LoanDetail; currency: string | undefi
         <Notice tone="success">
           {receipt.loanClosed
             ? "Paid in full. Your loan is closed."
-            : `Paid ${formatAmount(receipt.paid, currency)}. Still outstanding: ${formatAmount(receipt.outstanding, currency)}.`}
+            : `Paid ${formatAmount(receipt.paid, currency)}. Outstanding immediately after this payment: ${formatAmount(receipt.outstanding, currency)}.`}
         </Notice>
       )}
       <form onSubmit={onSubmit} noValidate className="flex flex-wrap items-start gap-3">
