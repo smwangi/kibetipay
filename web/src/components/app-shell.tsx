@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, type ComponentType, type ReactNode } from "react";
 import { useAgent, useCustomerMe, useMe, useNotifications } from "@/lib/hooks";
+import { clearPayment } from "@/lib/payment-recovery";
 import { cn, Loading } from "./ui";
 import {
   ActivityIcon,
@@ -59,6 +60,7 @@ function useSignOut() {
   const router = useRouter();
   return async () => {
     await fetch("/api/session", { method: "DELETE" });
+    clearPayment();
     router.replace("/login");
     router.refresh();
   };

@@ -1,5 +1,7 @@
 "use client";
 
+import { clearPayment } from "./payment-recovery";
+
 /** Errors carry the backend's ProblemDetail fields (`detail`, and `code` for business rules). */
 export class ApiError extends Error {
   constructor(
@@ -11,13 +13,19 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; idempotencyKey?: string };
+type Options = {
+  method?: "GET" | "POST" | "PUT" | "DELETE";
+  body?: unknown;
+  idempotencyKey?: string;
+  paymentProof?: string;
+};
 
 /** Calls the customer API through the same-origin proxy, e.g. api("/wallets/me"). */
 export async function api<T>(path: string, options: Options = {}): Promise<T> {
   const headers: Record<string, string> = {};
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
+  if (options.paymentProof) headers["X-Payment-Proof"] = options.paymentProof;
 
   const response = await fetch(`/api/kp${path}`, {
     method: options.method ?? "GET",
@@ -26,6 +34,7 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
   });
 
   if (response.status === 401) {
+    clearPayment();
     await fetch("/api/session", { method: "DELETE" });
     // A full reload (not router.push) also drops every cached SWR response of the old session.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination

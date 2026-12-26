@@ -1,5 +1,5 @@
 import { backendFetch } from "@/lib/server/backend";
-import { readSession } from "@/lib/server/session";
+import { readSession, signPayment } from "@/lib/server/session";
 
 /**
  * Same-origin proxy: /api/kp/<path> -> <backend>/api/<path>, adding the session's credentials.
@@ -26,13 +26,20 @@ async function forward(request: Request, ctx: RouteContext<"/api/kp/[...path]">)
     if (value) headers.set(name, value);
   }
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  const body = hasBody ? await request.text() : undefined;
+  if (request.method === "POST" && path.length === 1 && path[0] === "transfers") {
+    const key = headers.get("idempotency-key");
+    if (!key || !body || request.headers.get("X-Payment-Proof") !== signPayment(session, key, body)) {
+      return Response.json({ code: "payment_mismatch", detail: "Payment or session changed." }, { status: 409 });
+    }
+  }
 
   let upstream: Response;
   try {
     upstream = await backendFetch(`/api/${path.map(encodeURIComponent).join("/")}${search}`, session, {
       method: request.method,
       headers,
-      body: hasBody ? await request.text() : undefined,
+      body,
     });
   } catch {
     return Response.json({ detail: "KibetiPay is unreachable. Is the backend running?" }, { status: 502 });
