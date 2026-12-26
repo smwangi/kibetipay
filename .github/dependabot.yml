@@ -1,5 +1,5 @@
 # Weekly dependency updates. Minor and patch bumps are grouped per ecosystem to keep the PR
-# count down; majors arrive one per PR so they can be reviewed on their own. Every update
+# count down; other majors arrive one per PR so they can be reviewed on their own. Every update
 # PR runs the same CI, including the financial integrity tests, before it can merge.
 version: 2
 updates:
@@ -18,7 +18,11 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     groups:
+      # Keep the adapter and its peers together. Pre-1.0 minor bumps can change peer ranges.
+      web-telemetry:
+        patterns: ["@opentelemetry/*", "@vercel/otel"]
       npm-minor-and-patch:
+        exclude-patterns: ["@opentelemetry/*", "@vercel/otel"]
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions

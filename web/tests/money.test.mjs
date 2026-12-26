@@ -1,6 +1,7 @@
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decimalAmount, formatAmount, formatMoney, parseAmount, paymentAmount } from "../src/lib/money.ts";
+import { fractionDigits, decimalAmount, formatAmount, formatMoney, parseAmount, paymentAmount } from "../src/lib/money.ts";
 
 test("sending the exact balance is valid, but one minor unit more is not", () => {
   const balance = { minor: 110, currency: "KES" };
@@ -68,4 +69,14 @@ test("top-up caps and lending limits are inclusive and never compare different c
   assert.ok(paymentAmount("1.11", "KES", limits).error);
   assert.ok(paymentAmount("1.10", "USD", limits).error);
   assert.ok(paymentAmount("1.11", "KES", { max: "1.10" }).error);
+});
+
+test("currency scales agree with the API runtime", () => {
+  const rows = execFileSync("java", ["tests/CurrencyScales.java"], { encoding: "utf8" });
+  for (const row of rows.trim().split(/\r?\n/)) {
+    const [code, digits] = row.split(" ");
+    if (digits === "-1") assert.equal(parseAmount("1", code), null);
+    else assert.equal(fractionDigits(code), Number(digits), code);
+  }
+  assert.ok(paymentAmount("1", "ZZZ").error);
 });

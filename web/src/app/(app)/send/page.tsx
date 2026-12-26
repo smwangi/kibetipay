@@ -25,6 +25,11 @@ export default function SendPage() {
   });
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    // Focus after the error description is attached, including repeat submissions.
+    if (amountInput.validation.error) document.getElementById("amount")?.focus();
+  }, [amountInput.validation]);
+
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);

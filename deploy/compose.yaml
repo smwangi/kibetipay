@@ -52,6 +52,7 @@ services:
       DB_USERNAME: kibetipay
       DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
       KIBETIPAY_CURRENCY: ${KIBETIPAY_CURRENCY:-KES}
+      KIBETIPAY_SANDBOX_DEPOSITS: ${KIBETIPAY_SANDBOX_DEPOSITS:-false}
       # The LLM features are off unless a model is configured.
       APP_AI_ENABLED: ${APP_AI_ENABLED:-false}
       APP_INSIGHTS_ENABLED: ${APP_INSIGHTS_ENABLED:-false}

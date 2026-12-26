@@ -25,6 +25,7 @@ import {
   useMe,
   useNotifications,
   useSpending,
+  useTopUpCapabilities,
   useTopUps,
   useTransfers,
   useWallet,
@@ -110,7 +111,7 @@ function BalanceCard() {
         {wallet.status !== "ACTIVE" && <StatusBadge status="FROZEN" label="Frozen" />}
       </div>
       <p className="tabular mt-2 text-4xl font-semibold tracking-tight">{formatMoney(wallet.balance)}</p>
-      <p className="mt-1 text-xs opacity-70">Wallet opened {formatDate(wallet.createdAt)}</p>
+      <p className="mt-1 text-xs opacity-90">Wallet opened {formatDate(wallet.createdAt)}</p>
       <div className="mt-6 grid grid-cols-4 gap-2">
         {[
           { href: "/send", label: "Send", icon: SendIcon },
@@ -496,6 +497,7 @@ function RecentTransfers({ me }: { me: string | undefined }) {
 
 function RecentTopUps() {
   const { data, error, isLoading } = useTopUps(5);
+  const { data: methods, error: methodsError } = useTopUpCapabilities();
   return (
     <Card>
       <div className="mb-2 flex items-center justify-between">
@@ -507,8 +509,12 @@ function RecentTopUps() {
       ) : error ? (
         <ErrorNote error={error} />
       ) : !data?.items.length ? (
-        <EmptyState title="No top-ups yet">
-          <Link href="/top-up" className="font-medium text-brand">Top up</Link> from M-Pesa.
+        <EmptyState title="No mobile money top-ups yet">
+          {!methodsError && methods?.mobileMoneyEnabled === true ? (
+            <><Link href="/top-up" className="font-medium text-brand">Top up</Link> from M-Pesa.</>
+          ) : (
+            <>View simulated deposits on your <Link href="/activity?tab=statement" className="font-medium text-brand">wallet statement</Link>.</>
+          )}
         </EmptyState>
       ) : (
         <ul className="divide-y divide-border">

@@ -1,28 +1,26 @@
 import type { Money } from "./types";
 
-// Match java.util.Currency on JDK 25, not CLDR display defaults (e.g. IQD, MGA and COP).
-const ZERO_DIGITS = new Set([
-  "ADP", "BEF", "BIF", "BYB", "BYR", "CLP", "DJF", "ESP", "GNF", "GRD", "ISK", "ITL", "JPY", "KMF", "KRW",
-  "LUF", "MGF", "PTE", "PYG", "ROL", "RWF", "TPE", "TRL", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF",
-]);
-const THREE_DIGITS = new Set(["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"]);
+// JDK 25 ISO currency scales, checked by tests/CurrencyScales.java.
+const scales = new Map<string, number>();
+for (const code of "ADP BEF BIF BYB BYR CLP DJF ESP GNF GRD ISK ITL JPY KMF KRW LUF MGF PTE PYG ROL RWF TPE TRL UGX UYI VND VUV XAF XOF XPF".split(" ")) scales.set(code, 0);
+for (const code of "AED AFA AFN ALL AMD ANG AOA ARS ATS AUD AWG AYM AZM AZN BAM BBD BDT BGL BGN BMD BND BOB BOV BRL BSD BTN BWP BYN BZD CAD CDF CHE CHF CHW CNY COP COU CRC CSD CUC CUP CVE CYP CZK DEM DKK DOP DZD EEK EGP ERN ETB EUR FIM FJD FKP FRF GBP GEL GHC GHS GIP GMD GTQ GWP GYD HKD HNL HRK HTG HUF IDR IEP ILS INR IRR JMD KES KGS KHR KPW KYD KZT LAK LBP LKR LRD LSL LTL LVL MAD MDL MGA MKD MMK MNT MOP MRO MRU MTL MUR MVR MWK MXN MXV MYR MZM MZN NAD NGN NIO NLG NOK NPR NZD PAB PEN PGK PHP PKR PLN QAR RON RSD RUB RUR SAR SBD SCR SDD SDG SEK SGD SHP SIT SKK SLE SLL SOS SRD SRG SSP STD STN SVC SYP SZL THB TJS TMM TMT TOP TRY TTD TWD TZS UAH USD USN USS UYU UZS VEB VED VEF VES WST XAD XCD XCG YER YUM ZAR ZMK ZMW ZWD ZWG ZWL ZWN ZWR".split(" ")) scales.set(code, 2);
+for (const code of "BHD IQD JOD KWD LYD OMR TND".split(" ")) scales.set(code, 3);
+for (const code of "CLF".split(" ")) scales.set(code, 4);
 
-/** The operating currency comes from the API, never a user-selected currency. */
 export function fractionDigits(currency: string): number {
-  if (ZERO_DIGITS.has(currency)) return 0;
-  if (THREE_DIGITS.has(currency)) return 3;
-  if (currency === "CLF") return 4;
-  return 2;
+  const digits = scales.get(currency);
+  if (digits === undefined) throw new RangeError("Unsupported currency");
+  return digits;
 }
 
 export function inputDigits(currency: string): number {
-  return Math.min(fractionDigits(currency), 2);
+  return Math.min(scales.get(currency) ?? 0, 2);
 }
 
 /** Only convert to a number after assembling the integer minor units. Never round input. */
 export function parseAmount(value: string, currency: string): Money | null {
   const match = /^(\d+)(?:\.(\d+))?$/.exec(value.trim());
-  if (!match || !/^[A-Z]{3}$/.test(currency)) return null;
+  if (!match || !scales.has(currency)) return null;
   const digits = fractionDigits(currency);
   const fraction = match[2] ?? "";
   if (fraction.length > digits) return null;
@@ -61,7 +59,7 @@ export type AmountLimits = { min?: Money; max?: Money | string; maxError?: strin
 
 /** Current BigDecimal request DTOs require at least one major unit and @Digits(integer=9, fraction=2). */
 export function paymentAmount(value: string, currency: string | undefined, limits: AmountLimits = {}) {
-  if (!currency) return { error: "Currency unavailable. Check your wallet and try again." };
+  if (!currency || !scales.has(currency)) return { error: "Currency unavailable. Check your wallet and try again." };
   const digits = fractionDigits(currency);
   const scale = inputDigits(currency);
   const text = value.trim();
