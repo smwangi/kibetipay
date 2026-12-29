@@ -108,31 +108,58 @@ test("a simulated deposit and one settled payment agree on both statements", asy
   await statement(receiver, reference, "Transfer from sender", "+KES 12.34", "KES 12.34", 1);
   await receiverContext.close();
 
-  // Spend the exact remaining balance through the real decimal-string request path.
+  // Resuming an acknowledged transfer must poll, never post again.
   await page.goto("/send");
+  await expect(page.getByText(reference, { exact: true })).toBeVisible();
+  expect(submissions).toBe(1);
+  await page.getByRole("button", { name: "Send another" }).click();
+  // Spend the remaining balance, losing the acknowledgement after server acceptance.
   await expect(page.getByText(/Available: KES\s+87\.66/)).toBeVisible();
   await page.getByLabel("Phone number or username").fill("receiver");
   await amount.fill("87.66");
   const auth = Buffer.from(`verifier:${process.env.CHECK_ADMIN_PASSWORD}`).toString("base64");
-  const exact = page.waitForResponse((r) =>
-    r.request().method() === "POST" && new URL(r.url()).pathname === "/api/kp/transfers",
-  );
+  let original;
+  await page.route("**/api/kp/transfers", async (route) => {
+    const response = await route.fetch();
+    expect(response.status()).toBe(202);
+    expect(route.request().postDataJSON().amount).toBe("87.66");
+    original = await response.json();
+    await route.abort("failed");
+  }, { times: 1 });
   await send.click();
-  const response = await exact;
-  expect(response.request().postDataJSON().amount).toBe("87.66");
-  expect(response.status()).toBe(202);
-  // A full-balance send can enter review under the night-time risk rule.
-  const success = page.getByText("Money sent.", { exact: true });
-  const review = page.getByText(/Your transfer is being reviewed/);
-  await expect(success.or(review)).toBeVisible({ timeout: 30_000 });
-  if (await review.isVisible()) {
-    const { transferId } = await response.json();
-    const approval = await request.post(`http://api:8080/api/admin/transfers/${transferId}/approve`, {
+  await expect(page.getByText(/couldn’t confirm this payment/)).toBeVisible();
+  const status = async () => {
+    const result = await page.request.get(`http://localhost:3000/api/kp/transfers/${original.transferId}`);
+    expect(result.ok()).toBeTruthy();
+    return (await result.json()).status;
+  };
+  await expect.poll(status, { timeout: 30_000 }).not.toBe("PENDING_RISK");
+  if (await status() === "IN_REVIEW") {
+    const approval = await request.post(`http://api:8080/api/admin/transfers/${original.transferId}/approve`, {
       headers: { Authorization: `Basic ${auth}` },
     });
     await expect(approval).toBeOK();
-    await page.reload();
   }
+  await expect.poll(status).toBe("COMPLETED");
+  await page.reload();
+  await expect(page.getByText(/Available: KES\s+0\.00/)).toBeVisible();
+  await page.getByLabel("Phone number or username").fill("receiver");
+  const retry = page.getByRole("button", { name: "Retry original payment" });
+  await amount.fill("87.65");
+  await retry.click();
+  await expect(page.getByText(/Nothing was resubmitted/)).toBeVisible();
+  expect(submissions).toBe(2);
+  await amount.fill("87.66");
+  const replay = page.waitForResponse((r) =>
+    r.request().method() === "POST" && new URL(r.url()).pathname === "/api/kp/transfers",
+  );
+  await retry.click();
+  expect(await (await replay).json()).toMatchObject({
+    transferId: original.transferId, txnRef: original.txnRef, replayed: true,
+  });
+  await expect(page.getByText("Money sent.", { exact: true })).toBeVisible();
+  await expect(page.getByText(original.txnRef, { exact: true })).toBeVisible();
+  expect(submissions).toBe(3);
   await page.goto("/");
   await expect(page.getByText("KES 0.00", { exact: true }).first()).toBeVisible();
 

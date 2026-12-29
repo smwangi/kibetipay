@@ -92,6 +92,7 @@ jobs:
           java-version: "25"
       - run: npm ci
       - run: npm run test:money
+      - run: npm run test:recovery
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build

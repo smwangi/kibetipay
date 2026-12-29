@@ -1,6 +1,7 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
+import { paymentProof } from "./payment-proof";
 
 /**
  * The backend authenticates with HTTP Basic. The browser never sees those credentials:
@@ -17,10 +18,14 @@ function key(): Buffer {
     if (process.env.NODE_ENV === "production") {
       throw new Error("SESSION_SECRET must be set in production");
     }
+
     return createHash("sha256").update("kibetipay-web-dev-only-secret").digest();
   }
   return createHash("sha256").update(secret).digest();
 }
+
+export const paymentScope = (session: Session) => paymentProof(key(), session);
+export const signPayment = (session: Session, id: string, body: string) => paymentProof(key(), session, id, body);
 
 function seal(session: Session): string {
   const iv = randomBytes(12);

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import useSWR, { type SWRConfiguration } from "swr";
 import useSWRInfinite from "swr/infinite";
 import { ApiError, fetcher } from "./api";
+import { clearOtherPayment, interruptPayment } from "./payment-recovery";
 import type {
   Agent,
   AgentOverview,
@@ -40,9 +41,16 @@ function useApi<T>(path: string | null, config?: SWRConfiguration<T, ApiError>) 
 
 /** The signed-in username (from the web session, not the backend). */
 export function useMe() {
-  return useSWR<{ username: string }>("/api/session", (url: string) =>
-    fetch(url).then((r) => (r.ok ? r.json() : Promise.reject(new ApiError(r.status, "Not signed in")))),
-  );
+  return useSWR("/api/session", async (url: string) => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      if (response.status === 401) interruptPayment();
+      throw new ApiError(response.status, "Not signed in");
+    }
+    const session: { username: string; paymentScope: string } = await response.json();
+    clearOtherPayment(session.paymentScope);
+    return session;
+  });
 }
 
 /** `error.status === 404` means the user has not opened a wallet yet. */

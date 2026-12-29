@@ -1,5 +1,5 @@
 import { backendFetch } from "@/lib/server/backend";
-import { clearSession, readSession, writeSession } from "@/lib/server/session";
+import { clearSession, paymentScope, readSession, writeSession } from "@/lib/server/session";
 
 /** Who is signed in. 401 when there is no valid session. */
 export async function GET() {
@@ -7,7 +7,9 @@ export async function GET() {
   if (!session) {
     return Response.json({ detail: "Not signed in" }, { status: 401 });
   }
-  return Response.json({ username: session.username });
+  return Response.json({ username: session.username, paymentScope: paymentScope(session) }, {
+    headers: { "Cache-Control": "no-store" },
+  });
 }
 
 type SignIn = { username: string; password: string; next: string };
