@@ -2,6 +2,8 @@ package com.samwan.kibetipay.transfer.internal.command;
 
 import com.samwan.kibetipay.shared.error.DomainException;
 import com.samwan.kibetipay.shared.money.Money;
+import com.samwan.kibetipay.transfer.TransferQueries;
+import com.samwan.kibetipay.transfer.TransferStatus;
 import com.samwan.kibetipay.transfer.TransferEvents.TransferRequested;
 import com.samwan.kibetipay.wallet.WalletApi;
 import io.micrometer.observation.annotation.Observed;
@@ -33,15 +35,18 @@ public class TransferCommandHandler {
     private final ApplicationEventPublisher events;
     private final TransactionTemplate tx;
     private final TransferProperties props;
+    private final TransferLimits limits;
     private final TransferTelemetry telemetry;
 
     TransferCommandHandler(TransferRepository transfers, WalletApi wallets, ApplicationEventPublisher events,
-                           TransactionTemplate tx, TransferProperties props, TransferTelemetry telemetry) {
+                           TransactionTemplate tx, TransferProperties props, TransferLimits limits,
+                           TransferTelemetry telemetry) {
         this.transfers = transfers;
         this.wallets = wallets;
         this.events = events;
         this.tx = tx;
         this.props = props;
+        this.limits = limits;
         this.telemetry = telemetry;
     }
 
@@ -55,6 +60,11 @@ public class TransferCommandHandler {
         try {
             validate(cmd);
         } catch (DomainException rejected) {
+            // A concurrent copy may have settled and consumed the last capacity during validation.
+            var winner = transfers.findByInitiatorIdAndIdempotencyKey(cmd.initiatorId(), cmd.idempotencyKey());
+            if (winner.isPresent()) {
+                return replay(winner.get(), cmd);
+            }
             telemetry.requestRejected(rejected.code());
             throw rejected;
         }
@@ -99,6 +109,9 @@ public class TransferCommandHandler {
         if (balance.compareTo(cmd.amount()) < 0) {
             throw new WalletApi.InsufficientFundsException(cmd.initiatorId(), cmd.amount());
         }
+        limits.checkRequest(cmd.initiatorId(), cmd.recipientId(), cmd.amount()).ifPresent(reason -> {
+            throw new DomainException.RuleViolation(reason, TransferQueries.customerMessage(TransferStatus.REJECTED, reason));
+        });
     }
 
     /** Same key + same payload = replay. Same key + different payload = client bug, reject loudly. */

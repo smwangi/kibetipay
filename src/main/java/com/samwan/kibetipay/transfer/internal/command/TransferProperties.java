@@ -6,4 +6,7 @@ import org.springframework.validation.annotation.Validated;
 
 @Validated
 @ConfigurationProperties(prefix = "app.transfer")
-public record TransferProperties(@Positive long maxAmountMinor) {}
+public record TransferProperties(
+        @Positive long maxAmountMinor,
+        @Positive Long dailyLimitMinor,
+        @Positive Long monthlyLimitMinor) {}

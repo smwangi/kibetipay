@@ -95,13 +95,13 @@ public class Transfer {
         moveTo(TransferStatus.IN_REVIEW);
     }
 
-    void complete(UUID journalId, Integer score) {
+    void complete(UUID journalId, Integer score, Instant settledAt) {
         require(CAN_COMPLETE);
         if (score != null) {
             riskScore = score;
         }
         this.journalId = journalId;
-        moveTo(TransferStatus.COMPLETED);
+        moveTo(TransferStatus.COMPLETED, settledAt);
     }
 
     void reject(Integer score, String reason) {
@@ -139,8 +139,12 @@ public class Transfer {
     }
 
     private void moveTo(TransferStatus next) {
+        moveTo(next, Instant.now());
+    }
+
+    private void moveTo(TransferStatus next, Instant at) {
         status = next;
-        updatedAt = Instant.now();
+        updatedAt = at;
     }
 
     public UUID id() { return id; }
