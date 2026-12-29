@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { useAgentLoanRequests } from "@/lib/hooks";
 import type { AgentLoanRequest } from "@/lib/types";
+import { useAmountInput } from "@/lib/use-amount-input";
 
 /** Customers who chose this agent for a loan. Each becomes an offer the customer accepts, or is declined. */
 export default function LoanRequestsPage() {
@@ -53,8 +54,9 @@ function OpenRequest({ request: r }: { request: AgentLoanRequest }) {
   const [error, setError] = useState<unknown>(null);
   const [lower, setLower] = useState(false);
   const canOfferFull = r.maxOffer !== null && r.maxOffer.minor >= r.principal.minor;
+  const principalInput = useAmountInput(r.principal.currency, { name: "principal", max: r.maxOffer ?? undefined });
 
-  async function act(action: "offer" | "decline", principal?: number) {
+  async function act(action: "offer" | "decline", principal?: string) {
     setBusy(action);
     setError(null);
     try {
@@ -97,12 +99,12 @@ function OpenRequest({ request: r }: { request: AgentLoanRequest }) {
           className="flex flex-wrap items-end gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void act("offer", Number(new FormData(e.currentTarget).get("principal")));
+            const principal = principalInput.read(new FormData(e.currentTarget));
+            if (principal) void act("offer", principal.decimal);
           }}
         >
           <div className="w-44">
-            <Field id={`amount-${r.id}`} name="principal" type="number" label={`Amount (${r.principal.currency})`} required
-              min={1} max={r.maxOffer.minor / 100} step="0.01" />
+            <Field id={`amount-${r.id}`} label={`Amount (${r.principal.currency})`} {...principalInput.field} />
           </div>
           <Button type="submit" busy={busy === "offer"} disabled={busy !== null}>Offer this amount</Button>
           <Button type="button" variant="ghost" onClick={() => setLower(false)}>Back</Button>

@@ -1,25 +1,8 @@
-import type { Money } from "./types";
+import { fractionDigits } from "./money";
+
+export { formatAmount, formatMoney } from "./money";
 
 const LOCALE = "en-KE";
-
-function currencyFormatter(currency: string) {
-  return new Intl.NumberFormat(LOCALE, { style: "currency", currency, currencyDisplay: "code" });
-}
-
-/** Minor units -> "KES 1,000.00", using the currency's own number of decimals. */
-export function formatMoney(money: Money): string {
-  const fmt = currencyFormatter(money.currency);
-  const digits = fmt.resolvedOptions().maximumFractionDigits ?? 2;
-  return fmt.format(money.minor / 10 ** digits);
-}
-
-/** The API's decimal strings ("1000.00") -> "KES 1,000.00" (or "1,000.00" while the currency is unknown). */
-export function formatAmount(amount: string | number, currency: string | undefined): string {
-  if (!currency) {
-    return Number(amount).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  }
-  return currencyFormatter(currency).format(Number(amount));
-}
 
 export function formatDate(iso: string): string {
   return new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
@@ -90,8 +73,8 @@ export function describeKind(kind: string): string {
 
 /** Minor units -> compact axis label without currency: 0, 950, 12K, 1.2M. */
 export function formatCompact(minor: number, currency: string): string {
-  const digits = currencyFormatter(currency).resolvedOptions().maximumFractionDigits ?? 2;
-  return new Intl.NumberFormat(LOCALE, { notation: "compact", maximumFractionDigits: 1 }).format(minor / 10 ** digits);
+  const major = `${minor}e-${fractionDigits(currency)}`;
+  return new Intl.NumberFormat(LOCALE, { notation: "compact", maximumFractionDigits: 1 }).format(major as `${number}`);
 }
 
 /** A yyyy-MM-dd date (no time zone shift) -> "26 Nov". */

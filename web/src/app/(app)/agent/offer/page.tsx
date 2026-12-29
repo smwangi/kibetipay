@@ -10,6 +10,7 @@ import { api, newIdempotencyKey } from "@/lib/api";
 import { formatDateTime, formatMoney, formatPercentBps } from "@/lib/format";
 import { useEligibilityCheck, useLoanProducts, usePersonLookup } from "@/lib/hooks";
 import type { AgentEligibilityCheck, LoanProduct, OfferCreated, ProductLimit } from "@/lib/types";
+import { useAmountInput } from "@/lib/use-amount-input";
 
 /**
  * An agent offers a loan to a customer in two steps. First the customer allows the agent to see
@@ -176,21 +177,23 @@ function OfferForm({ check, limits, onStartOver }: {
   const [sent, setSent] = useState<{ product: string; amount: string } | null>(null);
 
   const limit = limits.find((l) => l.code === code) ?? limits[0];
+  const principalInput = useAmountInput(limit?.max.currency, { name: "principal", min: limit?.min, max: limit?.max });
   const product: LoanProduct | undefined = products?.find((p) => p.code === limit?.code);
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!limit) return;
-    const principal = Number(new FormData(event.currentTarget).get("principal"));
+    const principal = principalInput.read(new FormData(event.currentTarget));
+    if (!principal) return;
     setBusy(true);
     setError(null);
     try {
       await api<OfferCreated>("/agents/me/loans", {
         method: "POST",
         idempotencyKey: key,
-        body: { borrower: check.borrower, productCode: limit.code, principal },
+        body: { borrower: check.borrower, productCode: limit.code, principal: principal.decimal },
       });
-      setSent({ product: limit.name, amount: formatMoney({ minor: Math.round(principal * 100), currency: limit.max.currency }) });
+      setSent({ product: limit.name, amount: formatMoney(principal.money) });
       void mutate((k) => typeof k === "string" && k.includes("/agents/me"));
     } catch (e) {
       setError(e);
@@ -259,13 +262,8 @@ function OfferForm({ check, limits, onStartOver }: {
             <Field
               key={limit.code}
               id="principal"
-              name="principal"
-              type="number"
+              {...principalInput.field}
               label={`Amount (${limit.max.currency})`}
-              required
-              min={limit.min.minor / 100}
-              max={limit.max.minor / 100}
-              step="0.01"
               hint="The customer still reviews the terms and decides whether to accept."
             />
           </>

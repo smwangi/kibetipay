@@ -86,7 +86,12 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
       - run: npm ci
+      - run: npm run test:money
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build

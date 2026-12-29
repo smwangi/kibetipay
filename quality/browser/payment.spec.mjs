@@ -108,7 +108,34 @@ test("a simulated deposit and one settled payment agree on both statements", asy
   await statement(receiver, reference, "Transfer from sender", "+KES 12.34", "KES 12.34", 1);
   await receiverContext.close();
 
+  // Spend the exact remaining balance through the real decimal-string request path.
+  await page.goto("/send");
+  await expect(page.getByText(/Available: KES\s+87\.66/)).toBeVisible();
+  await page.getByLabel("Phone number or username").fill("receiver");
+  await amount.fill("87.66");
   const auth = Buffer.from(`verifier:${process.env.CHECK_ADMIN_PASSWORD}`).toString("base64");
+  const exact = page.waitForResponse((r) =>
+    r.request().method() === "POST" && new URL(r.url()).pathname === "/api/kp/transfers",
+  );
+  await send.click();
+  const response = await exact;
+  expect(response.request().postDataJSON().amount).toBe("87.66");
+  expect(response.status()).toBe(202);
+  // A full-balance send can enter review under the night-time risk rule.
+  const success = page.getByText("Money sent.", { exact: true });
+  const review = page.getByText(/Your transfer is being reviewed/);
+  await expect(success.or(review)).toBeVisible({ timeout: 30_000 });
+  if (await review.isVisible()) {
+    const { transferId } = await response.json();
+    const approval = await request.post(`http://api:8080/api/admin/transfers/${transferId}/approve`, {
+      headers: { Authorization: `Basic ${auth}` },
+    });
+    await expect(approval).toBeOK();
+    await page.reload();
+  }
+  await page.goto("/");
+  await expect(page.getByText("KES 0.00", { exact: true }).first()).toBeVisible();
+
   const result = await request.post("http://api:8080/api/admin/ledger/reconciliation", {
     headers: { Authorization: `Basic ${auth}` },
   });
