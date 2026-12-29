@@ -173,7 +173,12 @@ function Statement({ range }: { range: DateRange }) {
         <div className="p-5"><EmptyState title={rangeEmptyTitle(range, "ledger entries")} /></div>
       ) : (
         <>
-          <div className="overflow-x-auto">
+          <div
+            role="region"
+            aria-label="Wallet statement"
+            tabIndex={0}
+            className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+          >
             <table className="w-full text-sm">
               <thead className="text-left text-xs uppercase tracking-wide text-muted">
                 <tr className="border-b border-border">

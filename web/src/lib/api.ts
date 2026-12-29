@@ -1,6 +1,6 @@
 "use client";
 
-import { clearPayment } from "./payment-recovery";
+import { interruptPayment } from "./payment-recovery";
 
 /** Errors carry the backend's ProblemDetail fields (`detail`, and `code` for business rules). */
 export class ApiError extends Error {
@@ -34,7 +34,7 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
   });
 
   if (response.status === 401) {
-    clearPayment();
+    interruptPayment();
     await fetch("/api/session", { method: "DELETE" });
     // A full reload (not router.push) also drops every cached SWR response of the old session.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination

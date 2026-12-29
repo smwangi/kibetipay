@@ -18,7 +18,8 @@ import org.springframework.stereotype.Component;
  * read model that may lag by about a second.
  *
  * <p>Failure handling, outermost first: Spring Modulith's outbox keeps the event until a listener succeeds
- * (republished on restart); {@code @Retryable} absorbs short blips; the writer's scripts make retries safe.
+ * (bounded scheduled recovery, then admin replay); {@code @Retryable} absorbs short blips;
+ * the writer's scripts make retries safe.
  */
 @Component
 @ConditionalOnBooleanProperty("app.search.enabled")

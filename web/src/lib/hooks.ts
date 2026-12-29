@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import useSWR, { type SWRConfiguration } from "swr";
 import useSWRInfinite from "swr/infinite";
 import { ApiError, fetcher } from "./api";
-import { clearOtherPayment, clearPayment } from "./payment-recovery";
+import { clearOtherPayment, interruptPayment } from "./payment-recovery";
 import type {
   Agent,
   AgentOverview,
@@ -44,7 +44,7 @@ export function useMe() {
   return useSWR("/api/session", async (url: string) => {
     const response = await fetch(url);
     if (!response.ok) {
-      if (response.status === 401) clearPayment();
+      if (response.status === 401) interruptPayment();
       throw new ApiError(response.status, "Not signed in");
     }
     const session: { username: string; paymentScope: string } = await response.json();
@@ -55,6 +55,8 @@ export function useMe() {
 
 /** `error.status === 404` means the user has not opened a wallet yet. */
 export const useWallet = () => useApi<Wallet>("/wallets/me", { shouldRetryOnError: false });
+export const useTopUpCapabilities = () =>
+  useApi<{ mobileMoneyEnabled: boolean; simulatedDepositEnabled: boolean }>("/wallets/me/top-up-capabilities");
 /** The platform operating currency, as shown on the wallet. Some API amounts omit the currency. */
 export function useCurrency(): string | undefined {
   return useWallet().data?.balance.currency;

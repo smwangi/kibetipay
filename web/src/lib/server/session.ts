@@ -19,12 +19,13 @@ function key(): Buffer {
       throw new Error("SESSION_SECRET must be set in production");
     }
 
-    export const paymentScope = (session: Session) => paymentProof(key(), session);
-    export const signPayment = (session: Session, id: string, body: string) => paymentProof(key(), session, id, body);
     return createHash("sha256").update("kibetipay-web-dev-only-secret").digest();
   }
   return createHash("sha256").update(secret).digest();
 }
+
+export const paymentScope = (session: Session) => paymentProof(key(), session);
+export const signPayment = (session: Session, id: string, body: string) => paymentProof(key(), session, id, body);
 
 function seal(session: Session): string {
   const iv = randomBytes(12);

@@ -1,9 +1,11 @@
 package com.samwan.kibetipay.wallet.internal;
 
-import com.samwan.kibetipay.shared.security.CurrentUser;
+import com.samwan.kibetipay.shared.error.DomainException;
 import com.samwan.kibetipay.shared.money.Money;
 import com.samwan.kibetipay.shared.paging.Page;
+import com.samwan.kibetipay.shared.security.CurrentUser;
 import com.samwan.kibetipay.shared.time.TimeConfig;
+import com.samwan.kibetipay.wallet.TopUpPolicy;
 import com.samwan.kibetipay.wallet.WalletApi;
 import com.samwan.kibetipay.wallet.WalletApi.PostingReceipt;
 import com.samwan.kibetipay.wallet.WalletApi.StatementLine;
@@ -35,10 +37,12 @@ class WalletController {
 
     private final WalletApi wallets;
     private final LedgerProperties props;
+    private final TopUpPolicy topUps;
 
-    WalletController(WalletApi wallets, LedgerProperties props) {
+    WalletController(WalletApi wallets, LedgerProperties props, TopUpPolicy topUps) {
         this.wallets = wallets;
         this.props = props;
+        this.topUps = topUps;
     }
 
     @PostMapping
@@ -52,14 +56,18 @@ class WalletController {
         return wallets.get(CurrentUser.id(), props.defaultCurrency());
     }
 
-    /**
-     * Simulated top-up. In production this is driven by a payment-provider webhook
-     * (e.g. M-Pesa C2B confirmation), and the provider's receipt number is the reference.
-     */
+    @GetMapping("/me/top-up-capabilities")
+    TopUpPolicy.Capabilities topUpCapabilities() {
+        return topUps.capabilities();
+    }
+
     @PostMapping("/me/deposits")
     @ResponseStatus(HttpStatus.CREATED)
     PostingReceipt deposit(@RequestHeader("Idempotency-Key") String idempotencyKey,
                            @Valid @RequestBody DepositRequest body) {
+        if (!topUps.capabilities().simulatedDepositEnabled()) {
+            throw new DomainException.Forbidden("simulated_deposit_disabled", "Simulated deposits are disabled.");
+        }
         var amount = Money.ofMajor(body.amount(), props.defaultCurrency());
         return wallets.deposit(CurrentUser.id(), amount, "deposit:" + CurrentUser.id() + ":" + idempotencyKey);
     }

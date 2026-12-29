@@ -9,9 +9,8 @@ import { Button, Card, Dl, Field, Loading, Notice, PageHeader, Spinner, StatusBa
 import { formatAmount, formatMoney } from "@/lib/format";
 import { useMe, usePersonLookup, useTransfer, useWallet } from "@/lib/hooks";
 import type { LookupResult } from "@/lib/types";
+import { useAmountInput } from "@/lib/use-amount-input";
 import { usePaymentRecovery } from "./use-payment-recovery";
-
-const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
 export default function SendPage() {
   const { data, error } = useMe();
@@ -25,28 +24,32 @@ function SendForm({ scope }: { scope: string }) {
   const { accepted, blocked, busy, error, pending, reset, send, unavailable } = usePaymentRecovery(scope);
   const [recipientText, setRecipientText] = useState("");
   const lookup = usePersonLookup(recipientText);
-  const [fieldErrors, setFieldErrors] = useState<{ amount?: string }>({});
+  const amountInput = useAmountInput(wallet?.balance.currency, {
+    // A lost acknowledgement may follow a completed debit. The original key and proof
+    // must reach the backend before a new balance check can reject a safe replay.
+    max: pending ? undefined : wallet?.balance,
+    maxError: "That is more than your balance",
+  });
+
+  useEffect(() => {
+    // Focus after the error description is attached, including repeat submissions.
+    if (amountInput.validation.error) document.getElementById("amount")?.focus();
+  }, [amountInput.validation]);
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const to = lookup.person;
-    const amount = String(form.get("amount") ?? "").trim();
+    const amount = amountInput.read(form);
     const note = String(form.get("note") ?? "").trim();
+    if (!amount || !to) return;
 
-    const errors: typeof fieldErrors = {};
-    if (!AMOUNT.test(amount) || Number(amount) < 1) errors.amount = "Enter an amount of at least 1.00, with up to 2 decimals";
-    else if (wallet && Number(amount) * 100 > wallet.balance.minor) errors.amount = "That is more than your balance";
-    setFieldErrors(errors);
-    if (Object.keys(errors).length || !to) return;
-
-    await send({ recipient: to.userId, amount: Number(amount), note: note || undefined }, to);
+    await send({ recipient: to.userId, amount: amount.decimal, note: note || undefined }, to);
   }
 
   function startOver() {
     if (reset()) {
       setRecipientText("");
-      setFieldErrors({});
     }
   }
 
@@ -86,11 +89,8 @@ function SendForm({ scope }: { scope: string }) {
           <PersonLookupStatus id="recipient-status" lookup={lookup} selfMessage="That's you. You can't send money to yourself." />
           <Field
             id="amount"
-            name="amount"
+            {...amountInput.field}
             label="Amount"
-            inputMode="decimal"
-            placeholder="0.00"
-            error={fieldErrors.amount}
             hint={wallet ? `Available: ${formatMoney(wallet.balance)}` : undefined}
           />
           <Field id="note" name="note" label="Note (optional)" placeholder="What's it for?" maxLength={140} />

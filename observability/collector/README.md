@@ -1,5 +1,8 @@
 # Production telemetry: the OpenTelemetry Collector
 
+See [service objectives](../../docs/specs/019-service-objectives.md) for measurement
+windows, missing-data rules and error budgets.
+
 In development the apps export straight to the all-in-one `otel-lgtm` container (see `compose.yaml`).
 In production they export to a Collector running [otel-collector.yaml](otel-collector.yaml), which:
 

@@ -7,7 +7,7 @@ const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 type Pending = { scope: string; key: string; proof: string };
 type Accepted = { scope: string; transferId: string };
-export type Recovery = Pending | Accepted | null | "invalid" | "unavailable";
+export type Recovery = Pending | Accepted | null | "interrupted" | "invalid" | "unavailable";
 
 export function readPayment(): Recovery {
   let raw;
@@ -19,6 +19,7 @@ export function readPayment(): Recovery {
   if (raw === null) return null;
   try {
     const item = JSON.parse(raw);
+    if (item === null) return "interrupted";
     if (typeof item.scope !== "string" || !TOKEN.test(item.scope)) return "invalid";
     if (typeof item.transferId === "string" && UUID.test(item.transferId)) {
       return { scope: item.scope, transferId: item.transferId };
@@ -41,9 +42,18 @@ export function clearPayment() {
   }
 }
 
+// Retain only a generic warning when authentication expires. No cross-login retry.
+export function interruptPayment() {
+  try {
+    if (readPayment() !== null) window.sessionStorage.setItem(SLOT, "null");
+  } catch {
+    // Unavailable storage already prevents submission.
+  }
+}
+
 export function clearOtherPayment(scope: string) {
   const item = readPayment();
-  if (item && typeof item === "object" && item.scope !== scope) clearPayment();
+  if (item && typeof item === "object" && item.scope !== scope) interruptPayment();
 }
 
 function isCurrent(expected: Recovery) {
@@ -83,12 +93,11 @@ export async function sendPayment(
     throw new Error("Missing transfer identifier");
   }
   // A late acknowledgement must not restore a signed-out or already resolved attempt.
-  if (isCurrent(pending)) {
-    try {
-      window.sessionStorage.setItem(SLOT, JSON.stringify({ scope, transferId: accepted.transferId }));
-    } catch {
-      // Still poll in memory. Reload will offer the original safe retry, never a fresh key.
-    }
+  if (!isCurrent(pending)) throw new Error("Recovery changed after submission");
+  try {
+    window.sessionStorage.setItem(SLOT, JSON.stringify({ scope, transferId: accepted.transferId }));
+  } catch {
+    // Still poll in memory. Reload will offer the original safe retry, never a fresh key.
   }
   return accepted;
 }

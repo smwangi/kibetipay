@@ -8,5 +8,7 @@ export async function PUT(request: Request) {
   const key = request.headers.get("Idempotency-Key");
   if (!key || !/^[A-Za-z0-9-]{8,64}$/.test(key)) return new Response(null, { status: 400 });
   const body = await request.text();
-  return Response.json({ scope: paymentScope(session), proof: signPayment(session, key, body) });
+  return Response.json({ scope: paymentScope(session), proof: signPayment(session, key, body) }, {
+    headers: { "Cache-Control": "no-store" },
+  });
 }

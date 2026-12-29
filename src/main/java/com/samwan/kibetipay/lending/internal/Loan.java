@@ -102,6 +102,8 @@ class Loan {
     private UUID disbursementJournalId;
     @Column(name = "applied_at", nullable = false, updatable = false)
     private Instant appliedAt;
+    @Column(name = "review_started_at")
+    private Instant reviewStartedAt;
     @Column(name = "disbursed_at")
     private Instant disbursedAt;
     @Column(name = "closed_at")
@@ -169,6 +171,7 @@ class Loan {
 
     void holdForReview() {
         require(EnumSet.of(Status.APPLIED));
+        reviewStartedAt = Instant.now();
         status = Status.IN_REVIEW;
     }
 
