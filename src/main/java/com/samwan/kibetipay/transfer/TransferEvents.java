@@ -22,13 +22,16 @@ public final class TransferEvents {
                                     long amountMinor, String currency, String note,
                                     int riskScore, Instant completedAt) {}
 
-    public record TransferRejected(UUID transferId, String initiatorId, String reason, Instant at) {}
+    public record TransferRejected(UUID transferId, String initiatorId, String reason, Instant at) {
+        public static final String DAILY_LIMIT = "daily_transfer_limit_exceeded";
+        public static final String MONTHLY_LIMIT = "monthly_transfer_limit_exceeded";
+    }
 
     public record TransferHeldForReview(UUID transferId, String initiatorId, int riskScore, Instant at) {}
 
     /**
      * The ledger refused the posting (for example, insufficient funds or a frozen wallet), so no
-     * money moved. Distinct from {@link TransferRejected}, which is a risk decision. {@code reason}
+     * money moved. Distinct from {@link TransferRejected}, which is a policy decision. {@code reason}
      * is an internal ledger code: never show it to a customer.
      */
     public record TransferFailed(UUID transferId, String initiatorId, String reason, Instant at) {}

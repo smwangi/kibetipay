@@ -59,8 +59,14 @@ public interface TransferQueries {
         return switch (status) {
             case PENDING_RISK -> "We're processing this transfer.";
             case IN_REVIEW -> "We're running an extra check on this transfer. The money has not left your wallet yet.";
-            case REJECTED -> "This transfer was declined after a security check. No money left your wallet. "
-                    + "If you think this is a mistake, contact support and quote the reference.";
+            case REJECTED -> switch (failureReason) {
+                case TransferEvents.TransferRejected.DAILY_LIMIT ->
+                        "This transfer would exceed the daily sending limit. No money left your wallet.";
+                case TransferEvents.TransferRejected.MONTHLY_LIMIT ->
+                        "This transfer would exceed the monthly sending limit. No money left your wallet.";
+                case null, default -> "This transfer was declined after a security check. No money left your wallet. "
+                        + "If you think this is a mistake, contact support and quote the reference.";
+            };
             case FAILED -> failedMessage(failureReason);
             case COMPLETED -> null;
         };

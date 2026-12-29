@@ -111,7 +111,7 @@ class TransferTelemetry {
         metrics.timer("kibetipay.transfer.settlement").record(settlement);
     }
 
-    /** Rejected after acceptance, by the risk engine or by an analyst. */
+    /** Rejected after acceptance by risk, an analyst or the settlement limit. */
     void rejected(Transfer t, Integer score, RejectionStage stage) {
         trace.mark("rejected");
         event(log.atInfo(), "transfer.rejected", t.id())
@@ -124,6 +124,7 @@ class TransferTelemetry {
 
     enum RejectionStage {
         RISK("risk", "risk_rejected"),
+        LIMIT("limit", "transfer_limit_exceeded"),
         REVIEW("review", "review_declined");
 
         final String tag;
